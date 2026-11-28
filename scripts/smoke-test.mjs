@@ -468,6 +468,14 @@ runCheck('Unified Learn + With filtering in overview.js', () => {
     { id: 'cfg_chem_symbol_name', category: 'other', type: 'quiz' },
     { id: 'cfg_lang_synonym_de', category: 'lang', langs: ['de'], type: 'quiz' },
     { id: 'cfg_lang_synonym', category: 'lang', langs: ['en'], type: 'quiz' },
+    { id: 'cfg_lang_antonym_de', category: 'lang', langs: ['de'], type: 'quiz' },
+    { id: 'cfg_lang_antonym', category: 'lang', langs: ['en'], type: 'quiz' },
+    { id: 'cfg_lang_idiom_meaning_de', category: 'lang', langs: ['de'], type: 'quiz' },
+    { id: 'cfg_lang_meaning_idiom_de', category: 'lang', langs: ['de'], type: 'quiz' },
+    { id: 'cfg_lang_idiom_meaning', category: 'lang', langs: ['en'], type: 'quiz' },
+    { id: 'cfg_lang_emoji_de', category: 'lang', langs: ['de'], type: 'quiz' },
+    { id: 'cfg_lang_de_emoji', category: 'lang', langs: ['de'], type: 'quiz' },
+    { id: 'cfg_lang_emoji_de__p1', parentId: 'cfg_lang_emoji_de', category: 'lang', langs: ['de'], type: 'quiz' },
     { id: 'cfg_lang_de_en', category: 'lang', langs: ['de', 'en'], type: 'quiz' },
     { id: 'cfg_lang_en_de', category: 'lang', langs: ['en', 'de'], type: 'quiz' },
     { id: 'cfg_lang_de_pt', category: 'lang', langs: ['de', 'pt'], type: 'quiz' },
@@ -495,15 +503,34 @@ runCheck('Unified Learn + With filtering in overview.js', () => {
   vm.runInContext(readRoot('js/overview.js'), ovCtx, { filename: 'js/overview.js' });
 
   const groups = ovCtx.getOverviewFilterGroups();
-  assert.equal(groups.some((g) => g.label === 'Lang'), false, 'Separate Lang filter group must not exist');
+  assert.equal(
+    groups.some((g) => g.options.some((o) => o.tag.startsWith('lang:'))),
+    false,
+    'Separate language-code lang:* filter group must not exist'
+  );
   const learnGroup = groups.find((g) => g.label === 'Learn');
   const withGroup = groups.find((g) => g.label === 'With');
+  const langGroup = groups.find((g) => g.label === 'Lang');
   assert.ok(learnGroup && learnGroup.options.every((o) => o.tag.startsWith('learn:')));
   assert.ok(withGroup && withGroup.options.every((o) => o.tag.startsWith('with:')));
+  assert.ok(langGroup, 'Lang subtype filter group must exist');
+  assert.equal(langGroup.dimmed, false);
+  assert.deepEqual(
+    Array.from(langGroup.options, (o) => o.tag),
+    ['lang_type:translate', 'lang_type:synonym', 'lang_type:antonym', 'lang_type:idiom', 'lang_type:emoji']
+  );
 
   const isVisible = (id) => ovCtx.isOverviewConfigVisible(sampleConfigs.find((c) => c.id === id));
   assert.equal(isVisible('cfg_lang_synonym_de'), true);
   assert.equal(isVisible('cfg_lang_synonym'), false);
+  assert.equal(isVisible('cfg_lang_antonym_de'), true);
+  assert.equal(isVisible('cfg_lang_antonym'), false);
+  assert.equal(isVisible('cfg_lang_idiom_meaning_de'), true);
+  assert.equal(isVisible('cfg_lang_meaning_idiom_de'), true);
+  assert.equal(isVisible('cfg_lang_idiom_meaning'), false);
+  assert.equal(isVisible('cfg_lang_emoji_de'), true);
+  assert.equal(isVisible('cfg_lang_de_emoji'), true);
+  assert.equal(isVisible('cfg_lang_emoji_de__p1'), true);
   assert.equal(isVisible('cfg_lang_de_en'), true);
   assert.equal(isVisible('cfg_lang_en_de'), true);
   assert.equal(isVisible('cfg_lang_de_pt'), false);
@@ -514,6 +541,48 @@ runCheck('Unified Learn + With filtering in overview.js', () => {
   assert.equal(isVisible('cfg_add-sub_0_10_0_10_0_20'), true);
   assert.equal(isVisible('cfg_geo_flag_country'), true);
   assert.equal(isVisible('cfg_chem_symbol_name'), true);
+
+  // Verify topic:lang dims the Lang group
+  excluded.add('topic:lang');
+  assert.equal(ovCtx.getOverviewFilterGroups().find((g) => g.label === 'Lang').dimmed, true);
+  excluded.delete('topic:lang');
+
+  // Verify each lang_type:* filter independently hides only its subtype (including EN & mini-parts)
+  excluded.clear();
+  const subtypeCases = [
+    {
+      tag: 'lang_type:synonym',
+      hidden: ['cfg_lang_synonym_de', 'cfg_lang_synonym'],
+    },
+    {
+      tag: 'lang_type:antonym',
+      hidden: ['cfg_lang_antonym_de', 'cfg_lang_antonym'],
+    },
+    {
+      tag: 'lang_type:idiom',
+      hidden: ['cfg_lang_idiom_meaning_de', 'cfg_lang_meaning_idiom_de', 'cfg_lang_idiom_meaning'],
+    },
+    {
+      tag: 'lang_type:emoji',
+      hidden: ['cfg_lang_emoji_de', 'cfg_lang_de_emoji', 'cfg_lang_emoji_de__p1'],
+    },
+    {
+      tag: 'lang_type:translate',
+      hidden: ['cfg_lang_de_en', 'cfg_lang_en_de', 'cfg_lang_de_pt'],
+    },
+  ];
+  const allLangIds = sampleConfigs.filter((c) => c.category === 'lang').map((c) => c.id);
+  const nonLangIds = sampleConfigs.filter((c) => c.category !== 'lang').map((c) => c.id);
+  for (const { tag, hidden } of subtypeCases) {
+    excluded.add(tag);
+    for (const id of allLangIds) {
+      assert.equal(isVisible(id), !hidden.includes(id), `Expected ${id} visibility=${!hidden.includes(id)} when ${tag} excluded`);
+    }
+    for (const id of nonLangIds) {
+      assert.equal(isVisible(id), true, `Expected non-lang ${id} visible when ${tag} excluded`);
+    }
+    excluded.delete(tag);
+  }
 });
 
 // 11. Split OG card modules VDOM smoke check

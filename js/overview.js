@@ -104,6 +104,17 @@ function getOverviewFilterGroups() {
       }))
     },
     {
+      label: 'Lang',
+      dimmed: overviewExcludedTags.has('topic:lang'),
+      options: [
+        { tag: 'lang_type:translate', label: '🔄 Translate' },
+        { tag: 'lang_type:synonym', label: '🔗 Synonym' },
+        { tag: 'lang_type:antonym', label: '↔️ Antonym' },
+        { tag: 'lang_type:idiom', label: '💭 Idiom' },
+        { tag: 'lang_type:emoji', label: '😀 Emoji' }
+      ]
+    },
+    {
       label: 'CEFR',
       dimmed: overviewExcludedTags.has('topic:study'),
       options: cefrOptions
@@ -159,7 +170,7 @@ function sanitizeOverviewExcludedTags(groups) {
 function getOverviewConfigTags(cfg) {
   const cat = getConfigCategory(cfg);
   const tags = [`topic:${cat}`];
-  const baseId = String((cfg && (cfg.parentId || cfg.id)) || '');
+  const baseId = String((cfg && (cfg.parentId || cfg.id)) || '').replace(/__p\d+$/, '');
 
   if (cat === 'geo') {
     const geoTokens = baseId.replace(/^cfg_geo_/, '').split('_');
@@ -171,6 +182,17 @@ function getOverviewConfigTags(cfg) {
   } else if (cat === 'lang') {
     if (Array.isArray(cfg && cfg.langs) && cfg.langs.length === 1 && cfg.langs[0]) {
       tags.push(`learn:${cfg.langs[0]}`);
+    }
+    if (baseId.startsWith('cfg_lang_synonym')) {
+      tags.push('lang_type:synonym');
+    } else if (baseId.startsWith('cfg_lang_antonym')) {
+      tags.push('lang_type:antonym');
+    } else if (baseId.startsWith('cfg_lang_idiom_meaning') || baseId.startsWith('cfg_lang_meaning_idiom')) {
+      tags.push('lang_type:idiom');
+    } else if (baseId.startsWith('cfg_lang_emoji_') || baseId.endsWith('_emoji')) {
+      tags.push('lang_type:emoji');
+    } else if (baseId.startsWith('cfg_lang_')) {
+      tags.push('lang_type:translate');
     }
   } else if (cat === 'study') {
     if (cfg && cfg.studyLearn) {
