@@ -612,7 +612,7 @@ await runAsyncCheck('Split OG card modules VDOM & replay decode check', async ()
   );
 });
 
-// 12. Time Attack (All <= 100) deck generation, time formatting, ranking & replay round-trip
+// 12. Time Attack (All 60) deck generation, time formatting, ranking & replay round-trip
 await runAsyncCheck('Time Attack deck builder, time formatting, ascending ranking & replay round-trip', async () => {
   assert.equal(rt.formatDurationMs(0), '0.0s');
   assert.equal(rt.formatDurationMs(42340), '42.3s');
@@ -622,28 +622,42 @@ await runAsyncCheck('Time Attack deck builder, time formatting, ascending rankin
   assert.equal(rt.formatDurationDeltaMs(1300), '+1.3s');
 
   const morseCfg = rt.getConfigById('cfg_other_morse_char');
-  assert.equal(rt.getAllModeTargetCount(morseCfg, 100), 36);
-  const morseDeck = rt.buildAllModeDeck(morseCfg, 100);
-  assert.equal(morseDeck.length, 36);
+  assert.equal(rt.getAllModeTargetCount(morseCfg), 60);
+  assert.equal(rt.getAllModeTargetCount(morseCfg, 60), 60);
+  const morseDeck = rt.buildAllModeDeck(morseCfg, 60);
+  assert.equal(morseDeck.length, 60);
   assert.equal(new Set(morseDeck).size, 36);
+  for (let i = 1; i < morseDeck.length; i++) {
+    assert.notEqual(morseDeck[i], morseDeck[i - 1], 'Cycled quiz deck should avoid consecutive repeats');
+  }
 
   const geoCfg = rt.getConfigById('cfg_geo_flag_country');
-  assert.equal(rt.getAllModeTargetCount(geoCfg, 100), 100);
-  const geoDeck = rt.buildAllModeDeck(geoCfg, 100);
-  assert.equal(geoDeck.length, 100);
-  assert.equal(new Set(geoDeck).size, 100);
+  assert.equal(rt.getAllModeTargetCount(geoCfg, 60), 60);
+  const geoDeck = rt.buildAllModeDeck(geoCfg, 60);
+  assert.equal(geoDeck.length, 60);
+  assert.equal(new Set(geoDeck).size, 60);
 
   const smallMathCfg = { id: 'cfg_add_1_2_1_2_2_4', category: 'math', type: 'math', ops: ['+'], min1: 1, max1: 2, min2: 1, max2: 2, min3: 2, max3: 4 };
-  assert.equal(rt.getAllModeTargetCount(smallMathCfg, 100), 12);
-  const smallMathDeck = rt.buildAllModeDeck(smallMathCfg, 100);
-  assert.equal(smallMathDeck.length, 12);
+  assert.equal(rt.getAllModeTargetCount(smallMathCfg, 60), 60);
+  const smallMathDeck = rt.buildAllModeDeck(smallMathCfg, 60);
+  assert.equal(smallMathDeck.length, 60);
   assert.equal(new Set(smallMathDeck.map((q) => q.key)).size, 12);
+  for (let i = 1; i < smallMathDeck.length; i++) {
+    assert.notEqual(smallMathDeck[i].key, smallMathDeck[i - 1].key, 'Cycled math deck should avoid consecutive repeats');
+  }
 
   const defaultMathCfg = rt.getConfigById('cfg_add-sub_0_10_0_10_0_20');
-  assert.equal(rt.getAllModeTargetCount(defaultMathCfg, 100), 100);
-  const largeMathDeck = rt.buildAllModeDeck(defaultMathCfg, 100);
-  assert.equal(largeMathDeck.length, 100);
-  assert.equal(new Set(largeMathDeck.map((q) => q.key)).size, 100);
+  assert.equal(rt.getAllModeTargetCount(defaultMathCfg, 60), 60);
+  const largeMathDeck = rt.buildAllModeDeck(defaultMathCfg, 60);
+  assert.equal(largeMathDeck.length, 60);
+  assert.equal(new Set(largeMathDeck.map((q) => q.key)).size, 60);
+
+  const impossibleMathCfg = { id: 'cfg_add_5_6_5_6_0_1', category: 'math', type: 'math', ops: ['+'], min1: 5, max1: 6, min2: 5, max2: 6, min3: 0, max3: 1 };
+  assert.equal(rt.getAllModeTargetCount(impossibleMathCfg, 60), 0);
+  assert.equal(rt.buildAllModeDeck(impossibleMathCfg, 60).length, 0);
+
+  const unloadedStudyCfg = { id: 'cfg_study_de_en_a1_vocab_de_en', category: 'study', type: 'quiz', isLazyStudy: true, studyDataLoaded: false, items: [] };
+  assert.equal(rt.getAllModeTargetCount(unloadedStudyCfg, 60), 60);
 
   const timeSession = {
     username: 'Alice',
@@ -686,9 +700,9 @@ await runAsyncCheck('Time Attack deck builder, time formatting, ascending rankin
     leaderboardsMap: {},
     timeLeaderboardsMap: {
       cfg_other_morse_char: {
-        u_slow: { userId: 'u_slow', username: 'Slow', durationMs: 52000, right: 36, wrong: 0, targetCount: 36, updatedAt: 100 },
-        u_fast: { userId: 'u_fast', username: 'Fast', durationMs: 39100, right: 36, wrong: 1, targetCount: 36, updatedAt: 200 },
-        u_tie: { userId: 'u_tie', username: 'Tie', durationMs: 39100, right: 36, wrong: 0, targetCount: 36, updatedAt: 300 },
+        u_slow: { userId: 'u_slow', username: 'Slow', durationMs: 52000, right: 60, wrong: 0, targetCount: 60, updatedAt: 100 },
+        u_fast: { userId: 'u_fast', username: 'Fast', durationMs: 39100, right: 60, wrong: 1, targetCount: 60, updatedAt: 200 },
+        u_tie: { userId: 'u_tie', username: 'Tie', durationMs: 39100, right: 60, wrong: 0, targetCount: 60, updatedAt: 300 },
       },
     },
     formatDurationMs: rt.formatDurationMs,
@@ -718,11 +732,11 @@ await runAsyncCheck('Time Attack deck builder, time formatting, ascending rankin
   const mwHomeAllRes = await mwMod.default(new Request('https://math-leaderboard.vercel.app/?mode=all'));
   const mwHomeAllHtml = await mwHomeAllRes.text();
   assert.ok(mwHomeAllHtml.includes('/api/og?mode=all&amp;v=4'), 'Middleware should emit ?mode=all&v=4 home OG image');
-  assert.ok(mwHomeAllHtml.includes('Time Attack (≤100)'), 'Middleware should emit Time Attack (≤100) title for home ?mode=all');
+  assert.ok(mwHomeAllHtml.includes('Time Attack (60 Qs)'), 'Middleware should emit Time Attack (60 Qs) title for home ?mode=all');
 
   const mwRes = await mwMod.default(new Request('https://math-leaderboard.vercel.app/?config=cfg_geo_flag_country&mode=all'));
   const mwHtml = await mwRes.text();
-  assert.ok(mwHtml.includes('Time Attack (≤100)'), 'Middleware should emit Time Attack OG title for &mode=all');
+  assert.ok(mwHtml.includes('Time Attack (60 Qs)'), 'Middleware should emit Time Attack OG title for &mode=all');
   assert.ok(mwHtml.includes('mode=all'), 'Middleware should forward mode=all to OG image URL');
 });
 
@@ -839,8 +853,14 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
   assert.equal(gameCtx.getOneMinRemainingSeconds(160000, 100000, 60), 0);
   assert.equal(gameCtx.getOneMinRemainingSeconds(220000, 100000, 60), 0);
 
-  // Time Attack tie-breaker helper from js/firebase.js
-  const fbCtx = { window: {}, globalThis: {} };
+  // Time Attack tie-breaker & session plausibility helpers from js/firebase.js
+  const fbCtx = {
+    ALL_MODE_MAX_QUESTIONS: 60,
+    ALL_MODE_MAX_DURATION_MS: 1800000,
+    MIN_AVG_QUESTION_MS: 250,
+    window: {},
+    globalThis: {}
+  };
   fbCtx.window = fbCtx;
   fbCtx.globalThis = fbCtx;
   vm.createContext(fbCtx);
@@ -852,6 +872,9 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
   assert.equal(fbCtx.isBetterTimeAttackResult(40000, 2, { durationMs: 40000, wrong: 2 }), false);
   assert.equal(fbCtx.isBetterTimeAttackResult(40000, 3, { durationMs: 40000, wrong: 2 }), false);
   assert.equal(fbCtx.isBetterTimeAttackResult(41000, 0, { durationMs: 40000, wrong: 5 }), false);
+  assert.equal(fbCtx.isPlausibleTimeSession(40000, { completedAll: true, targetCount: 60, right: 60, wrong: 0 }), true);
+  assert.equal(fbCtx.isPlausibleTimeSession(40000, { completedAll: true, targetCount: 36, right: 36, wrong: 0 }), false);
+  assert.equal(fbCtx.isPlausibleTimeSession(40000, { completedAll: true, targetCount: 100, right: 100, wrong: 0 }), false);
 });
 
 console.log('');

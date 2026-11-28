@@ -76,10 +76,10 @@ export default async function middleware(request) {
 
   let ogTitle =
     modeParam === 'all'
-      ? '1-Minute Quiz — Time Attack (≤100) Leaderboards'
+      ? '1-Minute Quiz — Time Attack (60 Qs) Leaderboards'
       : '1-Minute Quiz — Global Leaderboards';
   let ogDesc =
-    'Mobile quiz game with 60s sprints & Time Attack (≤100 Qs) across Math, Geography, Language, Study & Other — with replays, ghost races, and global leaderboards.';
+    'Mobile quiz game with 60s sprints & Time Attack (60 Qs) across Math, Geography, Language, Study & Other — with replays, ghost races, and global leaderboards.';
   let ogImage =
     modeParam === 'all'
       ? `${origin}/api/og?mode=all&v=4`
@@ -130,7 +130,7 @@ export default async function middleware(request) {
       ? `${playerName}'s Time Attack Ranks — 1-Minute Quiz`
       : `${playerName}'s Ranks & Scores — 1-Minute Quiz`;
     ogDesc = modeParam === 'all'
-      ? `See ${playerName}'s global Time Attack (≤100 Qs) ranks and fastest times across Math, Geography, Language, Study & Other.`
+      ? `See ${playerName}'s global Time Attack (60 Qs) ranks and fastest times across Math, Geography, Language, Study & Other.`
       : `See ${playerName}'s global leaderboard ranks and best scores across Math, Geography, Language, Study & Other.`;
     const imgParams = new URLSearchParams();
     imgParams.set('user', userParam);
@@ -140,8 +140,8 @@ export default async function middleware(request) {
   } else if (configParam) {
     const cfgLabel = formatConfigId(configParam);
     if (modeParam === 'all') {
-      ogTitle = `Time Attack (≤100) — ${cfgLabel} Leaderboard`;
-      ogDesc = `Compete for the fastest time to answer all questions (up to 100) on ${cfgLabel} in 1-Minute Quiz!`;
+      ogTitle = `Time Attack (60 Qs) — ${cfgLabel} Leaderboard`;
+      ogDesc = `Compete for the fastest time to answer 60 questions on ${cfgLabel} in 1-Minute Quiz!`;
       ogImage = `${origin}/api/og?config=${encodeURIComponent(configParam)}&mode=all`;
     } else {
       ogTitle = `1-Minute Quiz — ${cfgLabel} Leaderboard`;

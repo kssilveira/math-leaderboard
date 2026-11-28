@@ -68,13 +68,15 @@ function isBetterTimeAttackResult(candDurationMs, candWrong, existingEntry) {
 }
 
 function isPlausibleTimeSession(durationMs, sessionData) {
-  if (typeof durationMs !== 'number' || durationMs < 500 || durationMs > ALL_MODE_MAX_DURATION_MS) {
+  const maxDurationMs = typeof ALL_MODE_MAX_DURATION_MS === 'number' ? ALL_MODE_MAX_DURATION_MS : 1800000;
+  const expectedTarget = typeof ALL_MODE_MAX_QUESTIONS === 'number' ? ALL_MODE_MAX_QUESTIONS : 60;
+  if (typeof durationMs !== 'number' || durationMs < 500 || durationMs > maxDurationMs) {
     return false;
   }
   if (!sessionData) return true;
   if (sessionData.completedAll === false) return false;
   const targetCount = Number(sessionData.targetCount || sessionData.right || 0);
-  if (targetCount < 2 || targetCount > ALL_MODE_MAX_QUESTIONS) return false;
+  if (targetCount !== expectedTarget) return false;
   if (typeof sessionData.right === 'number' && sessionData.right !== targetCount) return false;
   const wrong = typeof sessionData.wrong === 'number' ? sessionData.wrong : 0;
   if (wrong < 0 || wrong > 500) return false;

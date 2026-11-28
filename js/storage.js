@@ -12,8 +12,17 @@ function getBestLocalSession(targetUserId, targetConfigId, mode = (typeof active
   }
   const historyMap = getGameHistoryMap();
   const sessions = Array.isArray(historyMap[key]) ? historyMap[key] : [];
+  const expectedTarget = typeof ALL_MODE_MAX_QUESTIONS === 'number' ? ALL_MODE_MAX_QUESTIONS : 60;
   const regular = resolvedMode === 'all'
-    ? sessions.filter(s => s && !s.isPractice && s.completedAll !== false && typeof s.durationMs === 'number' && s.durationMs > 0)
+    ? sessions.filter(
+        s =>
+          s &&
+          !s.isPractice &&
+          s.completedAll !== false &&
+          typeof s.durationMs === 'number' &&
+          s.durationMs > 0 &&
+          Number(s.targetCount || s.right || 0) === expectedTarget
+      )
     : sessions.filter(s => s && !s.isPractice && typeof s.score === 'number');
   if (regular.length === 0) {
     bestLocalSessionCache.set(key, null);
@@ -172,11 +181,18 @@ function trimHistoryMapBuckets(map, maxPerBucket) {
     const isAllBucket = compKey.endsWith('__all');
     let bestIdx = -1;
     let bestVal = isAllBucket ? Infinity : -Infinity;
+    const expectedTarget = typeof ALL_MODE_MAX_QUESTIONS === 'number' ? ALL_MODE_MAX_QUESTIONS : 60;
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
       if (!s || s.isPractice) continue;
       if (isAllBucket) {
-        if (s.completedAll !== false && typeof s.durationMs === 'number' && s.durationMs > 0 && s.durationMs < bestVal) {
+        if (
+          s.completedAll !== false &&
+          typeof s.durationMs === 'number' &&
+          s.durationMs > 0 &&
+          Number(s.targetCount || s.right || 0) === expectedTarget &&
+          s.durationMs < bestVal
+        ) {
           bestVal = s.durationMs;
           bestIdx = i;
         }

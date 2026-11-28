@@ -26,7 +26,7 @@ const STORAGE_KEYS = {
 };
 
 const GAME_DURATION_SECONDS = 60;
-const ALL_MODE_MAX_QUESTIONS = 100;
+const ALL_MODE_MAX_QUESTIONS = 60;
 const ALL_MODE_MAX_DURATION_MS = 1800000;
 const ALL_OPS = ['+', '-', '×', '÷'];
 const COMPACT_OPS = ['+', '-', '×', '÷', '?'];
@@ -79,7 +79,6 @@ let activeGameMode = localStorage.getItem(STORAGE_KEYS.activeGameMode) === 'all'
 let activePlayMode = '1min';
 let allModeDeck = [];
 let allModeTargetCount = 0;
-let allModeRaceUsedInitial = new Set();
 let stopwatchRafId = null;
 const rawSavedCategory = localStorage.getItem(STORAGE_KEYS.activeCategory);
 let activeCategory = rawSavedCategory === 'chem' ? 'other' : (rawSavedCategory || 'math');

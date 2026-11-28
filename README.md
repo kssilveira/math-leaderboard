@@ -1,6 +1,6 @@
 # 1-Minute Quiz (Math, Geography, Language, Study & Other)
 
-Mobile-friendly quiz game with **60-second sprints (`⏱️ 1-Min`)** and **Time Attack (`🏁 All (≤100)`)** across **Math**, **Geography** (193 UN member states), **Language** (words, emojis, synonyms, antonyms & idioms), **Study** (CEFR language proficiency tracks — German, English, Portuguese, Spanish & French A1 & A2 with German, English, Brazilian Portuguese, Spanish & French), and **Other** (118 chemical elements & Morse code) with multi-user support, practice mode, interactive replays, ghost races, and global leaderboards backed by Firebase Realtime Database.
+Mobile-friendly quiz game with **60-second sprints (`⏱️ 1-Min`)** and **Time Attack (`🏁 All (60)`)** across **Math**, **Geography** (193 UN member states), **Language** (words, emojis, synonyms, antonyms & idioms), **Study** (CEFR language proficiency tracks — German, English, Portuguese, Spanish & French A1 & A2 with German, English, Brazilian Portuguese, Spanish & French), and **Other** (118 chemical elements & Morse code) with multi-user support, practice mode, interactive replays, ghost races, and global leaderboards backed by Firebase Realtime Database.
 
 - **Play**: **https://kssilveira.github.io/math-leaderboard/**
 - **Android App (Google Play Closed Testing)**:
@@ -55,9 +55,9 @@ Mobile-friendly quiz game with **60-second sprints (`⏱️ 1-Min`)** and **Time
     - `Symbol → Element` (`Au` → `Gold`) and `Element → Symbol` (`Gold` → `Au`) across all 118 IUPAC elements.
     - `Morse → Character` (`• • •` → `S`) and `Character → Morse` (`S` → `• • •`) across all 36 International Morse Code characters (`A–Z`, `0–9`).
   - Topics are sorted by their maximum leaderboard size, and within each category, game configurations are sorted by popularity (leaderboard size), with a **`▾ All (N)` / `▴ Less`** toggle to expand the list vertically across multiple rows instead of scrolling horizontally.
-- **Two Game Modes (`⏱️ 1-Min` & `🏁 All (≤100)` Time Attack)**:
+- **Two Game Modes (`⏱️ 1-Min` & `🏁 All (60)` Time Attack)**:
   - **⏱️ 1-Min**: 60-second sprint scored as `total right - total wrong` (ending a game early also saves the current score).
-  - **🏁 All (≤100) (Time Attack)**: Shuffled deck of all unique questions in the selected game/set (capped at 100 questions, 30-minute max), timed by stopwatch and ranked by fastest completion time (`durationMs`, tie-broken by fewer mistakes); quitting early saves locally for review without ranking.
+  - **🏁 All (60) (Time Attack)**: Shuffled deck of 60 questions in the selected game/set (cycling balanced shuffled passes if the set has fewer than 60 unique items, 30-minute max), timed by stopwatch and ranked by fastest completion time (`durationMs`, tie-broken by fewer mistakes); quitting early saves locally for review without ranking.
   - **Math & 2-Choice Controls**: Math games randomly hide one of the 3 numbers (`a op b = c`) with an on-screen 3-column numeric keypad and physical keyboard support; right answers auto-advance, wrong answers stay visible until a new answer starts being typed, and every game ends with a celebratory confetti & score-pop animation.
   - **🔊 Zero-Asset Sound Effects & Haptics**: Web Audio API synthesis + `navigator.vibrate` (soft click on keypad press, ascending streak chime on right answers, descending buzz + phone vibration on wrong answers, final 5-second countdown ticks, and a victory chord on game end), with a persistent `🔊`/`🔇` toggle in the header.
   - **🌙 Dark Mode (`☀️`/`🌙` Toggle)**: Defaults to system `prefers-color-scheme` with a zero-flash header toggle persisted in `localStorage` (`math_theme_v1`) and dynamic `<meta name="theme-color">` status bar coloring.
@@ -67,24 +67,24 @@ Mobile-friendly quiz game with **60-second sprints (`⏱️ 1-Min`)** and **Time
   - Shows a `Last:` badge above the equation with previous wrong attempts and running average duration.
   - Updates per-question stats without submitting practice scores to the global leaderboard.
 - **My Ranks & Scores**:
-  - Collapsible overview card following the active mode (`⏱️ 1-Min` scores or `🏁 All (≤100)` fastest times), showing your ranks and best performances across games with **Full Games** / **Mini Games** scope tabs, **🎯 Play Next**, **🏆 By Rank**, and **📈 By Score** sorting, multi-facet `🎛️ Filters` (Topic, Learn, With, CEFR), pagination, and **🔗 Share My Page**.
+  - Collapsible overview card following the active mode (`⏱️ 1-Min` scores or `🏁 All (60)` fastest times), showing your ranks and best performances across games with **Full Games** / **Mini Games** scope tabs, **🎯 Play Next**, **🏆 By Rank**, and **📈 By Score** sorting, multi-facet `🎛️ Filters` (Topic, Learn, With, CEFR), pagination, and **🔗 Share My Page**.
 - **Progress & Review**:
   - Collapsible section (collapsed by default so first-time visitors see the leaderboard immediately, with expand/collapse state saved in `localStorage`).
-  - **Progress Chart**: Plots `Score`, `Right`, and cumulative `Best` across past games in `⏱️ 1-Min` mode, or `Time (s)` and `Best (s)` in `🏁 All (≤100)` mode.
+  - **Progress Chart**: Plots `Score`, `Right`, and cumulative `Best` across past games in `⏱️ 1-Min` mode, or `Time (s)` and `Best (s)` in `🏁 All (60)` mode.
   - **Review Tabs**:
     - **Mistakes & Slowest**: Questions from the last game sorted by mistakes first, then slowest time.
     - **Order Played**: Questions from the last game in the exact order played.
     - **To Practice**: All tracked questions across past games with running average duration and mistake history.
 - **Interactive Replays, Ghost Race Mode & Shareable Links**:
-  - Watch step-by-step replays (`▶` / `▶ Replay`) of your last game, your best game, or any player's best game on the global leaderboard or a player profile (`1×` / `2×` / `4×` speed, pause/resume, restart, top score/time summary banner, and live question log) in both `⏱️ 1-Min` and `🏁 All (≤100)` modes.
-  - **⚔️ Ghost Race Mode**: Open any replay via `▶` / `▶ Replay` and tap **`⚔️ Race`** in the replay banner to play that exact sequence of questions yourself against a live split counter (`⚔️ You: 18 vs Player: 16 | +2` in `1-Min`, or live progress & completion-time comparison in `All (≤100)`) without affecting the ranked leaderboard.
+  - Watch step-by-step replays (`▶` / `▶ Replay`) of your last game, your best game, or any player's best game on the global leaderboard or a player profile (`1×` / `2×` / `4×` speed, pause/resume, restart, top score/time summary banner, and live question log) in both `⏱️ 1-Min` and `🏁 All (60)` modes.
+  - **⚔️ Ghost Race Mode**: Open any replay via `▶` / `▶ Replay` and tap **`⚔️ Race`** in the replay banner to play that exact sequence of questions yourself against a live split counter (`⚔️ You: 18 vs Player: 16 | +2` in `1-Min`, or live progress & completion-time comparison in `All (60)`) without affecting the ranked leaderboard.
   - **Head-to-Head Race Replays**: Replays of Ghost Races show a head-to-head outcome banner, both players' live scores or completion progress, the opponent's live equation & typed digits (`#race-opp-eq`), and an interactive **Score Timeline Chart** (`#replay-race-chart`) with green/red lead-deficit shading.
   - **Interactive Replay Timeline Bar**: Scrub or tap anywhere along the replay timeline or score chart (with green right-answer and red wrong-answer markers, or tap any question row in the log) to jump to any moment in the replay.
   - Includes a **Play** button at the top of the replay view so recipients of a shared replay can jump right into playing.
   - **🔗 Share Replay** (`🔗 Share Replay` inside the replay banner) copies a self-contained `?replay=...` URL (`https://math-leaderboard.vercel.app/?replay=...`).
 - **Global Leaderboards, Player Profile Pages & Live Open Graph Previews**:
-  - Each game configuration has separate paginated global leaderboards in Firebase Realtime Database for `⏱️ 1-Min` (highest score) and `🏁 All (≤100)` (fastest completion time) using standard competition ranking (tied scores/times share the same rank), with unified page navigation (also used by **My Ranks & Scores** and **Player Profile**), a pinned current-user row, `🎯 My Rank` page jump, and exact gap needed to tie/pass the next rank up.
-  - **Player Profile Pages (`?user=<userId>&u=<username>`)**: Click any player's name on the leaderboard (or `👤 Page`) to open their full-screen Player Profile with a `⏱️ 1-Min` / `🏁 All (≤100)` mode toggle, **Full Games** / **Mini Games** tabs, `🎛️ Filters`, and pagination sorted by **🏆 By Rank**, **📈 By Score**, or **🎯 Play Next**, with direct links to each game config and `▶` replay buttons.
+  - Each game configuration has separate paginated global leaderboards in Firebase Realtime Database for `⏱️ 1-Min` (highest score) and `🏁 All (60)` (fastest completion time) using standard competition ranking (tied scores/times share the same rank), with unified page navigation (also used by **My Ranks & Scores** and **Player Profile**), a pinned current-user row, `🎯 My Rank` page jump, and exact gap needed to tie/pass the next rank up.
+  - **Player Profile Pages (`?user=<userId>&u=<username>`)**: Click any player's name on the leaderboard (or `👤 Page`) to open their full-screen Player Profile with a `⏱️ 1-Min` / `🏁 All (60)` mode toggle, **Full Games** / **Mini Games** tabs, `🎛️ Filters`, and pagination sorted by **🏆 By Rank**, **📈 By Score**, or **🎯 Play Next**, with direct links to each game config and `▶` replay buttons.
   - **Shareable Game Configs & Mode Links (`?config=<configId>`, `?mode=all`)**: Click `🔗` in the Leaderboard header to share a direct link to any game configuration's leaderboard (preserving `?mode=all` when in Time Attack mode).
   - `api/og.js` and `middleware.js` on Vercel serve dynamic `1200 × 630` Open Graph preview images for the multi-category home overview (`/api/og` and `/api/og?mode=all`), live config leaderboards (`/api/og?config=...` and `&mode=all`), player profile pages (`/api/og?user=...` and `&mode=all`), solo replays, and head-to-head Ghost Race replays (both `1-Min` and `Time Attack`) while redirecting browsers to GitHub Pages so `localStorage` remains on a single domain.
 - **Installable Phone App (PWA)**:
@@ -96,35 +96,35 @@ Mobile-friendly quiz game with **60-second sprints (`⏱️ 1-Min`)** and **Time
 
 Playing every live full and mini game once across all five categories (**1,534 games** total, including the **4** Math configs currently in Firebase `/configs.json` — `+ − (0..10, 0..10, 0..20)`, `+ − × ÷ (0..10, 0..10, 0..20)`, `+ − (0..20, 0..20, 0..20)`, and `+ (0..1, 0..1, 0..2)`):
 
-| Category | Full Games | Mini Games | Total Games | ⏱️ 1-Min Mode | 🏁 All (≤100) Questions | 🏁 All (≤100) @ 1s/ans |
+| Category | Full Games | Mini Games | Total Games | ⏱️ 1-Min Mode | 🏁 All (60) Questions | 🏁 All (60) @ 1s/ans |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 🔢 **Math** *(live Firebase)* | 4 | 0 | 4 | 4 min | 312 | 5 min 12 sec |
-| 🌍 **Geo** | 12 | 48 | 60 | 1 hr 0 min | 3,516 | 58 min 36 sec |
-| 💬 **Lang** | 50 | 200 | 250 | 4 hr 10 min | 22,000 | 6 hr 6 min 40 sec |
-| 🎓 **Study** | 190 | 1,010 | 1,200 | 20 hr 0 min | 90,913 | 25 hr 15 min 13 sec |
-| 🧩 **Other** | 4 | 16 | 20 | 20 min | 580 | 9 min 40 sec |
-| **Total** | **260** | **1,274** | **1,534** | **25 hr 34 min** | **117,321** | **32 hr 35 min 21 sec** |
+| 🔢 **Math** *(live Firebase)* | 4 | 0 | 4 | 4 min | 240 | 4 min |
+| 🌍 **Geo** | 12 | 48 | 60 | 1 hr 0 min | 3,600 | 1 hr 0 min |
+| 💬 **Lang** | 50 | 200 | 250 | 4 hr 10 min | 15,000 | 4 hr 10 min |
+| 🎓 **Study** | 190 | 1,010 | 1,200 | 20 hr 0 min | 72,000 | 20 hr 0 min |
+| 🧩 **Other** | 4 | 16 | 20 | 20 min | 1,200 | 20 min |
+| **Total** | **260** | **1,274** | **1,534** | **25 hr 34 min** | **92,040** | **25 hr 34 min** |
 
 - **⏱️ 1-Min mode:** **4 hr 20 min** (260 full) + **21 hr 14 min** (1,274 mini) = **25 hr 34 min** *(1 day, 1 hr, 34 min)*.
-- **🏁 All (≤100) mode @ 1s/answer (100% accuracy):** **7 hr 9 min 44 sec** (25,784 full Qs) + **25 hr 25 min 37 sec** (91,537 mini Qs) = **32 hr 35 min 21 sec** *(1 day, 8 hr, 35 min, 21 sec)*.
-- **Both modes combined:** **58 hr 9 min 21 sec** *(2 days, 10 hr, 9 min, 21 sec)* of active gameplay, excluding navigation between rounds or extra attempts from wrong answers.
+- **🏁 All (60) mode @ 1s/answer (100% accuracy):** **4 hr 20 min** (15,600 full Qs) + **21 hr 14 min** (76,440 mini Qs) = **25 hr 34 min** *(1 day, 1 hr, 34 min)*.
+- **Both modes combined:** **51 hr 8 min** *(2 days, 3 hr, 8 min)* of active gameplay, excluding navigation between rounds or extra attempts from wrong answers.
 
 ### By Spoken Languages (0–5)
 
-Because `💬 Lang` and `🎓 Study` span 5 languages (`EN`, `PT`, `ES`, `FR`, `DE`), active play time (both modes combined, `⏱️ 1-Min` + `🏁 All (≤100)` @ 1s/ans) varies by how many of those languages a player speaks on top of the **84** baseline games (`🔢 Math` + `🌍 Geo` + `🧩 Other`: `2 hr 37 min 28 sec`, or `24` games / `41 min 22 sec` if excluding English-labeled Geo/Chemistry games):
+Because `💬 Lang` and `🎓 Study` span 5 languages (`EN`, `PT`, `ES`, `FR`, `DE`), active play time (both modes combined, `⏱️ 1-Min` + `🏁 All (60)` @ 1s/ans = `2 min` per game) varies by how many of those languages a player speaks on top of the **84** baseline games (`🔢 Math` + `🌍 Geo` + `🧩 Other`: `2 hr 48 min`, or `24` games / `48 min` if excluding English-labeled Geo/Chemistry games):
 
 | Spoken Langs | Without 🎓 Study *(Games · Combined)* | With 🎓 Study — Known Langs *(Games · Combined)* | With 🎓 Study — Learning the Other `5−k` *(Games · Combined)* |
 | :---: | :---: | :---: | :---: |
-| **0** | 84 · **2 hr 37 min 28 sec** | 84 · **2 hr 37 min 28 sec** | 84 · **2 hr 37 min 28 sec** |
-| **1** | 114 · **3 hr 47 min 28 sec** | 146 · **~4 hr 54 min** | 450 · **~16 hr 10 min** *(4 courses)* |
-| **2** | 154 · **5 hr 24 min 8 sec** | 322 · **~11 hr 36 min** | 406 · **~14 hr 41 min** *(3 courses)* |
-| **3** | 204 · **7 hr 27 min 28 sec** | 612 · **~22 hr 42 min** | 372 · **~13 hr 39 min** *(2 courses)* |
-| **4** | 264 · **9 hr 57 min 28 sec** | 1,016 · **~38 hr 13 min** | 348 · **~13 hr 3 min** *(1 course)* |
-| **5** | 334 · **12 hr 54 min 8 sec** | 1,534 · **58 hr 9 min 21 sec** | 334 · **12 hr 54 min 8 sec** *(0 new)* |
+| **0** | 84 · **2 hr 48 min** | 84 · **2 hr 48 min** | 84 · **2 hr 48 min** |
+| **1** | 114 · **3 hr 48 min** | 146 · **4 hr 52 min** | 450 · **15 hr 0 min** *(4 courses)* |
+| **2** | 154 · **5 hr 8 min** | 322 · **10 hr 44 min** | 406 · **13 hr 32 min** *(3 courses)* |
+| **3** | 204 · **6 hr 48 min** | 612 · **20 hr 24 min** | 372 · **12 hr 24 min** *(2 courses)* |
+| **4** | 264 · **8 hr 48 min** | 1,016 · **33 hr 52 min** | 348 · **11 hr 36 min** *(1 course)* |
+| **5** | 334 · **11 hr 8 min** | 1,534 · **51 hr 8 min** | 334 · **11 hr 8 min** *(0 new)* |
 
-- **Without `🎓 Study`:** Each spoken language adds `30` monolingual `💬 Lang` games (`2,400` Qs) and each ordered pair adds `5` translation games (`500` Qs) — $5k^2 + 25k$ games total (`1-Min`: `1h 24m` → `5h 34m`; `All`: `1h 13m` → `7h 20m`).
-- **With `🎓 Study` (Known Langs):** Playing only configs where both `Learn` and `With` are spoken adds `32` monolingual + `52` paired A1+A2 games per ordered pair ($52k^2 - 20k$ games; `1-Min`: `1h 24m` → `25h 34m`), varying by at most ±3 min across language subsets for $k = 1\dots4$.
-- **With `🎓 Study` (Learning the Other `5−k`):** Using 1 spoken language as `With` to study the remaining unlearned languages adds `84` games (`~6,000` Qs) per target language, peaking at $k = 1$ (`450` games, `7h 30m` in `1-Min` + `~8h 40m` in `All`).
+- **Without `🎓 Study`:** Each spoken language adds `30` monolingual `💬 Lang` games (`1,800` Qs) and each ordered pair adds `5` translation games (`300` Qs) — $5k^2 + 25k$ games total (`1-Min`: `1h 24m` → `5h 34m`; `All`: `1h 24m` → `5h 34m`).
+- **With `🎓 Study` (Known Langs):** Playing only configs where both `Learn` and `With` are spoken adds `32` monolingual + `52` paired A1+A2 games per ordered pair ($52k^2 - 20k$ games; `1-Min`: `1h 24m` → `25h 34m`; `All`: `1h 24m` → `25h 34m`).
+- **With `🎓 Study` (Learning the Other `5−k`):** Using 1 spoken language as `With` to study the remaining unlearned languages adds `84` games (`5,040` Qs) per target language, peaking at $k = 1$ (`450` games, `7h 30m` in `1-Min` + `7h 30m` in `All`).
 
 ## Running Locally
 

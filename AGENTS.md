@@ -9,7 +9,7 @@ This document provides complete technical context for AI coding agents working o
 
 ## 1. Overview & Live Deployment Topology
 
-**1-Min Quiz** is a mobile-first quiz web app and PWA with **60-second sprints (`⏱️ 1-Min`)** and **Time Attack (`🏁 All (≤100)`)** modes across five categories (**🔢 Math**, **🌍 Geo**, **💬 Lang**, **🎓 Study**, **🧩 Other**) with multi-user support, practice mode, interactive replays, head-to-head ghost races, player profile pages, and global leaderboards.
+**1-Min Quiz** is a mobile-first quiz web app and PWA with **60-second sprints (`⏱️ 1-Min`)** and **Time Attack (`🏁 All (60)`)** modes across five categories (**🔢 Math**, **🌍 Geo**, **💬 Lang**, **🎓 Study**, **🧩 Other**) with multi-user support, practice mode, interactive replays, head-to-head ghost races, player profile pages, and global leaderboards.
 
 The project uses a split-hosting architecture so `localStorage` stays on a single canonical origin while social media links get dynamic server-rendered Open Graph previews:
 
@@ -36,8 +36,8 @@ The project uses a split-hosting architecture so `localStorage` stays on a singl
 ## 2. Repository Structure
 
 - `index.html`: Single-page app markup containing three main views:
-  - `#home-view`: User switcher, Mode switcher (`#mode-switcher-row` / `#mode-list`: `⏱️ 1-Min`, `🏁 All (≤100)`), Topic switcher (`🔢 Math`, `🌍 Geo`, `💬 Lang`, `🎓 Study`, `🧩 Other`), shared Language filters (`#learn-lang-row`, `#with-lang-row` for both `Lang` and `Study`), Study CEFR filter (`#study-cefr-row`), Game config switcher (with `▾ All (N)` / `▴ Less` 2-column vertical expansion), Set switcher (`#part-switcher-row`), custom Math config builder (`#new-config-panel`), Last Score banner (`#last-result`), Play / Practice buttons, collapsible **My Ranks & Scores** card (`#overview-card`), collapsible **Progress & Review** card (`#review-card`), and paginated **Leaderboard** card.
-  - `#user-view`: Full-screen **Player Profile Page** with `⏱️ 1-Min` / `🏁 All (≤100)` mode toggle (`#user-mode-1min-btn`, `#user-mode-all-btn`), Full/Mini scope tabs, `🎛️ Filters`, and pagination showing a player's summary stats and performances across all games sorted by `🏆 By Rank`, `📈 By Score`, or `🎯 Play Next`.
+  - `#home-view`: User switcher, Mode switcher (`#mode-switcher-row` / `#mode-list`: `⏱️ 1-Min`, `🏁 All (60)`), Topic switcher (`🔢 Math`, `🌍 Geo`, `💬 Lang`, `🎓 Study`, `🧩 Other`), shared Language filters (`#learn-lang-row`, `#with-lang-row` for both `Lang` and `Study`), Study CEFR filter (`#study-cefr-row`), Game config switcher (with `▾ All (N)` / `▴ Less` 2-column vertical expansion), Set switcher (`#part-switcher-row`), custom Math config builder (`#new-config-panel`), Last Score banner (`#last-result`), Play / Practice buttons, collapsible **My Ranks & Scores** card (`#overview-card`), collapsible **Progress & Review** card (`#review-card`), and paginated **Leaderboard** card.
+  - `#user-view`: Full-screen **Player Profile Page** with `⏱️ 1-Min` / `🏁 All (60)` mode toggle (`#user-mode-1min-btn`, `#user-mode-all-btn`), Full/Mini scope tabs, `🎛️ Filters`, and pagination showing a player's summary stats and performances across all games sorted by `🏆 By Rank`, `📈 By Score`, or `🎯 Play Next`.
   - `#game-view`: Gameplay HUD (60s countdown or Time Attack stopwatch & progress), Ghost Race live split HUD (`#race-hud-bar`), equation card (`#math-eq-group`) or 2-choice quiz prompt (`#quiz-prompt-group`), numeric keypad (`#keypad`) or 2-choice buttons (`#quiz-choices`), and interactive replay panel (`#replay-panel`).
 - `privacy.html`: Static Privacy Policy page linked from the app footer (included in `sw.js` `APP_SHELL`).
 - `style.css`: Mobile-first styles (`max-width: 440px`), Light/Dark theme CSS variables (`:root` and `:root[data-theme="dark"]`), animations, and responsive layouts.
@@ -133,7 +133,7 @@ The project uses a split-hosting architecture so `localStorage` stays on a singl
   - `js/review.js`: Progress SVG chart (`Score`/`Right`/`Best` in `1-Min` mode; `Time (s)`/`Best (s)` in `Time Attack` mode) and **Progress & Review** question breakdown rendering.
   - `js/overview.js`: **My Ranks & Scores** overview card and **Player Profile** (`#user-view`) mode/scope switching, filtering, sorting, pagination (via `renderPaginationControls`), and rendering.
   - `js/replay.js`: Compact question/replay URL encoding (`encodeReplayParam`/`decodeReplayParam`), share helpers, replay timeline/race chart rendering, and playback controls.
-  - `js/game.js`: 1-minute and Time Attack (`🏁 All (≤100)`) gameplay loops, stopwatch/countdown timers, question generation, input handling, Ghost Race live HUD, and celebrations.
+  - `js/game.js`: 1-minute and Time Attack (`🏁 All (60)`) gameplay loops, stopwatch/countdown timers, question generation, input handling, Ghost Race live HUD, and celebrations.
   - `js/pwa-ui.js`: Theme switching, per-game landscape mode, PWA install prompt handling, and app notices.
   - `js/users.js`: Multi-user local identity management and per-user Firebase ownership secrets.
   - `js/configs.js`: Config registry & indexing, cached popularity sorting, Language/Study filter switchers, overflow layout, and custom Math config builder.
@@ -174,7 +174,7 @@ Both Firebase replay records (`/replays/$configId/$userId/q` for `1min` and `/ti
 - **Database URL**: `https://math-leaderboard-122f4-default-rtdb.europe-west1.firebasedatabase.app`
 - **Split Leaderboard & Replay Storage**:
   - **1-Min (`1min`)**: `/leaderboards/$configId/$userId` stores slim score metadata (`userId`, `username`, `score`, `right`, `wrong`, `durationMs`, `updatedAt`, and `hasReplay: true` when a replay exists); `/replays/$configId/$userId` stores `{ updatedAt, q }`, fetched lazily when a user opens a replay (`fetchRemoteReplayQuestions()`). Inline `questions` on `/leaderboards/...` is kept only as a fallback if `/replays` writes are rejected.
-  - **Time Attack (`all`)**: `/timeLeaderboards/$configId/$userId` stores slim time-trial metadata (`userId`, `username`, `durationMs`, `right`, `wrong`, `targetCount`, `updatedAt`, and `hasReplay: true`); `/timeReplays/$configId/$userId` stores `{ updatedAt, q }`. `database.rules.json` enforces `500 <= durationMs <= 1800000`, `2 <= targetCount <= 100`, `right === targetCount`, and that `durationMs` only decreases or stays equal.
+  - **Time Attack (`all`)**: `/timeLeaderboards/$configId/$userId` stores slim time-trial metadata (`userId`, `username`, `durationMs`, `right`, `wrong`, `targetCount`, `updatedAt`, and `hasReplay: true`); `/timeReplays/$configId/$userId` stores `{ updatedAt, q }`. `database.rules.json` enforces `500 <= durationMs <= 1800000`, `targetCount === 60` (preserving existing `targetCount` during unchanged-time updates like username renames), `right === targetCount`, and that `durationMs` only decreases or stays equal.
 - **Ownership Verification without Auth Popups**:
   - Every local user on a device gets a random secret token (`sec_<uuid>`) stored in `localStorage` (`math_user_secrets_v1`).
   - `/userSecrets/$userId` has `.read: false` and only permits writes if `!data.exists()` (claiming a new user ID) or `newData.child('token').val() === data.child('token').val()`.

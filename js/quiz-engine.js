@@ -626,38 +626,69 @@ function enumerateMathUniqueQuestions(cfg, limit = 101) {
   return { items, capped };
 }
 
-function getAllModeTargetCount(cfg, maxCount = 100) {
-  if (!cfg) return 0;
+function getAllModeTargetCount(cfg, targetCount = 60) {
+  if (!cfg || targetCount <= 0) return 0;
   if (isQuizConfig(cfg)) {
-    if (cfg.isLazyStudy && !cfg.studyDataLoaded) return null;
+    if (cfg.isLazyStudy && !cfg.studyDataLoaded) return targetCount;
     const len = Array.isArray(cfg.items) ? cfg.items.length : 0;
-    return Math.min(len, maxCount);
+    return len >= 2 ? targetCount : 0;
   }
-  const { items } = enumerateMathUniqueQuestions(cfg, maxCount + 1);
-  return Math.min(items.length, maxCount);
+  return getValidSamplers(cfg).length > 0 ? targetCount : 0;
 }
 
-function buildAllModeDeck(cfg, maxCount = 100) {
-  if (!cfg) return [];
+function buildBalancedShuffledDeck(pool, targetCount, getKeyFn, cloneFn) {
+  if (!Array.isArray(pool) || pool.length === 0 || targetCount <= 0) return [];
+  const deck = [];
+  while (deck.length < targetCount) {
+    const pass = shuffleArrayInPlace([...pool]);
+    if (deck.length > 0 && pass.length > 1) {
+      const prevKey = getKeyFn(deck[deck.length - 1]);
+      if (getKeyFn(pass[0]) === prevKey) {
+        const swapIdx = randomInt(1, pass.length - 1);
+        const tmp = pass[0];
+        pass[0] = pass[swapIdx];
+        pass[swapIdx] = tmp;
+      }
+    }
+    const take = Math.min(pass.length, targetCount - deck.length);
+    for (let i = 0; i < take; i++) {
+      deck.push(cloneFn ? cloneFn(pass[i]) : pass[i]);
+    }
+  }
+  return deck;
+}
+
+function buildAllModeDeck(cfg, targetCount = 60) {
+  if (!cfg || targetCount <= 0) return [];
   if (isQuizConfig(cfg)) {
     const items = Array.isArray(cfg.items) ? cfg.items : [];
     if (items.length < 2) return [];
     const indices = Array.from({ length: items.length }, (_, i) => i);
-    shuffleArrayInPlace(indices);
-    return indices.slice(0, Math.min(items.length, maxCount));
+    return buildBalancedShuffledDeck(indices, targetCount, (idx) => idx);
   }
 
   const samplers = getValidSamplers(cfg);
   if (samplers.length === 0) return [];
-  const { items, capped } = enumerateMathUniqueQuestions(cfg, maxCount + 1);
+  const { items, capped } = enumerateMathUniqueQuestions(cfg, targetCount + 1);
   if (!capped) {
-    return shuffleArrayInPlace([...items]);
+    return buildBalancedShuffledDeck(
+      items,
+      targetCount,
+      (q) => q.key,
+      (q) => ({
+        nums: [...q.nums],
+        op: q.op,
+        missingIndex: q.missingIndex,
+        answer: q.answer,
+        key: q.key
+      })
+    );
   }
 
   const deck = [];
   const seenKeys = new Set();
-  const maxAttempts = maxCount * 25;
-  for (let attempt = 0; attempt < maxAttempts && deck.length < maxCount; attempt++) {
+  const maxAttempts = targetCount * 25;
+  for (let attempt = 0; attempt < maxAttempts && deck.length < targetCount; attempt++) {
     const sampleFn = samplers[randomInt(0, samplers.length - 1)];
     const { a, b, c, op } = sampleFn();
     const nums = [a, b, c];
@@ -675,9 +706,9 @@ function buildAllModeDeck(cfg, maxCount = 100) {
     });
   }
 
-  if (deck.length < maxCount) {
+  if (deck.length < targetCount) {
     const fallbackPool = shuffleArrayInPlace([...items]);
-    for (let i = 0; i < fallbackPool.length && deck.length < maxCount; i++) {
+    for (let i = 0; i < fallbackPool.length && deck.length < targetCount; i++) {
       const candidate = fallbackPool[i];
       if (!seenKeys.has(candidate.key)) {
         seenKeys.add(candidate.key);

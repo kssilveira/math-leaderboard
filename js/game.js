@@ -213,21 +213,14 @@ function generateAllModeQuestion() {
   if (isQuizConfig(cfg)) {
     const items = Array.isArray(cfg.items) ? cfg.items : [];
     if (items.length < 2) return null;
-    const qIdx = Math.max(0, Math.min(items.length - 1, Number(nextItem) || 0));
-    let dIdx = null;
-    let choiceOrder = null;
-    if (isRaceMode && raceSessionData && !allModeRaceUsedInitial.has(qIdx)) {
-      allModeRaceUsedInitial.add(qIdx);
-      const raceMatch = (raceSessionData.session.questions || []).find((rawQ) => {
-        const nq = normalizeQuestionRecord(rawQ, activeConfigId);
-        return nq.op === '?' && Number(nq.nums && nq.nums[0]) === qIdx;
-      });
-      if (raceMatch) {
-        const normMatch = normalizeQuestionRecord(raceMatch, activeConfigId);
-        dIdx = Number(normMatch.nums && normMatch.nums[1]);
-        choiceOrder = normMatch.missingIndex === 1 ? 1 : 0;
-      }
-    }
+    const isRaceItem = nextItem && typeof nextItem === 'object';
+    const rawQIdx = isRaceItem ? nextItem.qIdx : nextItem;
+    const qIdx = Math.max(0, Math.min(items.length - 1, Number(rawQIdx) || 0));
+    let dIdx = isRaceItem ? Number(nextItem.dIdx) : null;
+    let choiceOrder =
+      isRaceItem && (nextItem.choiceOrder === 0 || nextItem.choiceOrder === 1)
+        ? nextItem.choiceOrder
+        : null;
     if (dIdx === null || Number.isNaN(dIdx)) {
       dIdx = sampleQuizDistractorIndex(cfg, qIdx);
     }
@@ -1079,20 +1072,28 @@ async function startGame(practice = false, raceTargetSession = null) {
     ? (raceTargetSession.mode === 'all' ? 'all' : '1min')
     : (practice ? '1min' : (activeGameMode === 'all' ? 'all' : '1min'));
 
-  allModeRaceUsedInitial = new Set();
   allModeDeck = [];
   allModeTargetCount = 0;
 
   if (resolvedPlayMode === 'all') {
     if (raceTargetSession && Array.isArray(raceTargetSession.questions) && raceTargetSession.questions.length > 0) {
-      const seenRaceKeys = new Set();
+      const pendingWrongByKey = new Map();
       raceTargetSession.questions.forEach((rawQ) => {
         const nq = normalizeQuestionRecord(rawQ, activeCfg.id);
         const key = getQuestionKeyFromRecord(nq);
-        if (seenRaceKeys.has(key)) return;
-        seenRaceKeys.add(key);
+        const pendingWrong = pendingWrongByKey.get(key) || 0;
+        if (pendingWrong > 0) {
+          if (nq.right > 0) {
+            pendingWrongByKey.set(key, pendingWrong - 1);
+          }
+          return;
+        }
         if (nq.op === '?') {
-          allModeDeck.push(Number(nq.nums && nq.nums[0]) || 0);
+          allModeDeck.push({
+            qIdx: Number(nq.nums && nq.nums[0]) || 0,
+            dIdx: Number(nq.nums && nq.nums[1]),
+            choiceOrder: nq.missingIndex === 1 ? 1 : 0
+          });
         } else {
           allModeDeck.push({
             nums: [...nq.nums],
@@ -1101,6 +1102,9 @@ async function startGame(practice = false, raceTargetSession = null) {
             answer: nq.expected,
             key
           });
+        }
+        if (nq.right === 0) {
+          pendingWrongByKey.set(key, pendingWrong + 1);
         }
       });
     } else {
@@ -1225,7 +1229,6 @@ async function finishGame(saveScore) {
   activePlayMode = '1min';
   allModeDeck = [];
   allModeTargetCount = 0;
-  allModeRaceUsedInitial = new Set();
   if (raceHudBar) raceHudBar.classList.add('hidden');
   if (raceOppEq) raceOppEq.classList.add('hidden');
 
