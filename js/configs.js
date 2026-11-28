@@ -591,9 +591,7 @@ function updatePlayButtonLabel() {
   if (activeGameMode === 'all') {
     const activeCfg = getActiveConfig();
     const targetCount = getAllModeTargetCount(activeCfg, ALL_MODE_MAX_QUESTIONS);
-    playBtn.textContent = targetCount
-      ? `Play All (${targetCount} Qs)`
-      : `Play All (${ALL_MODE_MAX_QUESTIONS} Qs)`;
+    playBtn.textContent = `Play ${targetCount || ALL_MODE_MAX_QUESTIONS}-Question Game`;
   } else {
     playBtn.textContent = 'Play 1-Minute Game';
   }

@@ -855,8 +855,8 @@ async function startReplay(session) {
   }
   if (replayPlayBtn) {
     if (session.mode === 'all') {
-      const targetN = session.targetCount || getAllModeTargetCount(activeCfg, ALL_MODE_MAX_QUESTIONS);
-      replayPlayBtn.textContent = targetN ? `Play All (${targetN} Qs)` : `Play All (${ALL_MODE_MAX_QUESTIONS} Qs)`;
+      const targetN = getAllModeTargetCount(activeCfg, ALL_MODE_MAX_QUESTIONS);
+      replayPlayBtn.textContent = `Play ${targetN || ALL_MODE_MAX_QUESTIONS}-Question Game`;
     } else {
       replayPlayBtn.textContent = 'Play 1-Minute Game';
     }
