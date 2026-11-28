@@ -272,6 +272,9 @@ async function checkUrlReplayOnLoad() {
   if (modeParam && !replayParam && !userParam) {
     activeGameMode = modeParam;
     localStorage.setItem(STORAGE_KEYS.activeGameMode, activeGameMode);
+    if (typeof sortConfigsByLeaderboardSize === 'function') {
+      sortConfigsByLeaderboardSize();
+    }
   }
 
   if (configParam) {
@@ -314,6 +317,9 @@ async function checkUrlReplayOnLoad() {
     if (decoded.mode === 'all' || decoded.mode === '1min') {
       activeGameMode = decoded.mode;
       localStorage.setItem(STORAGE_KEYS.activeGameMode, activeGameMode);
+      if (typeof sortConfigsByLeaderboardSize === 'function') {
+        sortConfigsByLeaderboardSize();
+      }
     }
     if (decoded.configId && configs.some(c => c.id === decoded.configId)) {
       activeConfigId = decoded.configId;

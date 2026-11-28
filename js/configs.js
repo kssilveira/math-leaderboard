@@ -2,12 +2,19 @@
 
 let partConfigsByParentIdMap = new Map();
 let configsInListByIdMap = new Map();
-let configPopularityCache = null;
+let configPopularityCache = { '1min': null, all: null };
 let builtinConfigOrderSource = null;
 let builtinConfigOrderMap = new Map();
 
-function invalidateConfigPopularityCache() {
-  configPopularityCache = null;
+function invalidateConfigPopularityCache(mode = null) {
+  if (mode === 'all') {
+    configPopularityCache.all = null;
+  } else if (mode === '1min') {
+    configPopularityCache['1min'] = null;
+  } else {
+    configPopularityCache['1min'] = null;
+    configPopularityCache.all = null;
+  }
 }
 
 function clampConfigBound(val) {
@@ -212,20 +219,13 @@ function getPartConfigsForBase(baseConfigId) {
 function getLeaderboardSize(configId, mode = activeGameMode) {
   const boardMap = mode === 'all' ? timeLeaderboardsMap : leaderboardsMap;
   const board = boardMap[configId];
-  if (board && Object.keys(board).length > 0) {
-    return Object.keys(board).length;
-  }
-  if (mode === 'all') {
-    const fallback = leaderboardsMap[configId];
-    return fallback ? Object.keys(fallback).length : 0;
-  }
-  return 0;
+  return board ? Object.keys(board).length : 0;
 }
 
 function getConfigPopularityMetrics(mode = (typeof activeGameMode !== 'undefined' ? activeGameMode : '1min')) {
   const resolvedMode = mode === 'all' ? 'all' : '1min';
-  if (configPopularityCache && configPopularityCache.mode === resolvedMode) {
-    return configPopularityCache;
+  if (configPopularityCache[resolvedMode]) {
+    return configPopularityCache[resolvedMode];
   }
   const sizeById = new Map();
   const childrenSizeByParentId = new Map();
@@ -248,14 +248,14 @@ function getConfigPopularityMetrics(mode = (typeof activeGameMode !== 'undefined
     catTotalByCat.set(cat, (catTotalByCat.get(cat) || 0) + size);
   });
 
-  configPopularityCache = {
+  configPopularityCache[resolvedMode] = {
     mode: resolvedMode,
     sizeById,
     childrenSizeByParentId,
     catMaxByCat,
     catTotalByCat
   };
-  return configPopularityCache;
+  return configPopularityCache[resolvedMode];
 }
 
 function getConfigFamilyLeaderboardSize(cfg, metrics = getConfigPopularityMetrics()) {
@@ -283,6 +283,15 @@ function compareCategoriesByPopularity(catA, catB, metrics = getConfigPopularity
   if (maxDiff !== 0) return maxDiff;
   const totalDiff = getCategoryTotalLeaderboardSize(catB, metrics) - getCategoryTotalLeaderboardSize(catA, metrics);
   if (totalDiff !== 0) return totalDiff;
+  if (metrics && metrics.mode === 'all') {
+    const oneMinMetrics = getConfigPopularityMetrics('1min');
+    const oneMinMaxDiff =
+      getCategoryMaxLeaderboardSize(catB, oneMinMetrics) - getCategoryMaxLeaderboardSize(catA, oneMinMetrics);
+    if (oneMinMaxDiff !== 0) return oneMinMaxDiff;
+    const oneMinTotalDiff =
+      getCategoryTotalLeaderboardSize(catB, oneMinMetrics) - getCategoryTotalLeaderboardSize(catA, oneMinMetrics);
+    if (oneMinTotalDiff !== 0) return oneMinTotalDiff;
+  }
   return CATEGORY_DEFAULT_ORDER.indexOf(catA) - CATEGORY_DEFAULT_ORDER.indexOf(catB);
 }
 
@@ -294,6 +303,20 @@ function compareConfigsByPopularity(a, b) {
   const bSize = metrics.sizeById.has(b.id) ? metrics.sizeById.get(b.id) : getLeaderboardSize(b.id, metrics.mode);
   const sizeDiff = bSize - aSize;
   if (sizeDiff !== 0) return sizeDiff;
+  if (metrics.mode === 'all') {
+    const oneMinMetrics = getConfigPopularityMetrics('1min');
+    const oneMinFamilyDiff =
+      getConfigFamilyLeaderboardSize(b, oneMinMetrics) - getConfigFamilyLeaderboardSize(a, oneMinMetrics);
+    if (oneMinFamilyDiff !== 0) return oneMinFamilyDiff;
+    const aOneMinSize = oneMinMetrics.sizeById.has(a.id)
+      ? oneMinMetrics.sizeById.get(a.id)
+      : getLeaderboardSize(a.id, '1min');
+    const bOneMinSize = oneMinMetrics.sizeById.has(b.id)
+      ? oneMinMetrics.sizeById.get(b.id)
+      : getLeaderboardSize(b.id, '1min');
+    const oneMinSizeDiff = bOneMinSize - aOneMinSize;
+    if (oneMinSizeDiff !== 0) return oneMinSizeDiff;
+  }
   const catDiff = compareCategoriesByPopularity(getConfigCategory(a), getConfigCategory(b), metrics);
   if (catDiff !== 0) return catDiff;
   const builtinOrder = getBuiltinConfigOrderMap();
@@ -584,6 +607,7 @@ function switchGameMode(targetMode) {
   leaderboardPage = 1;
   localStorage.setItem(STORAGE_KEYS.activeGameMode, activeGameMode);
   lastResult.classList.add('hidden');
+  sortConfigsByLeaderboardSize();
   renderConfigsUI();
   renderLeaderboard();
   renderReview();

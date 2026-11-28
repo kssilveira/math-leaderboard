@@ -27,6 +27,7 @@ async function refreshSingleConfigLeaderboard(configId, force = false, mode = ac
     }
     invalidateRankedLeaderboardCache(configId, resolvedMode);
     if (activeConfigId === configId && activeGameMode === resolvedMode) {
+      sortConfigsByLeaderboardSize();
       renderConfigsUI();
       renderLeaderboard();
     }
@@ -340,7 +341,7 @@ async function syncFromFirebase() {
         c.id === defaultCfg.id ||
         c.id === savedConfigId ||
         localIds.has(c.id) ||
-        (getLeaderboardSize(c.id) > 0 && mathCount < MAX_GLOBAL_CONFIGS);
+        ((getLeaderboardSize(c.id, '1min') > 0 || getLeaderboardSize(c.id, 'all') > 0) && mathCount < MAX_GLOBAL_CONFIGS);
       if (keep) mathCount += 1;
       return keep;
     });
@@ -727,6 +728,7 @@ async function submitScoreToLeaderboard(score, sessionData) {
     if (!leaderboardsMap[configId]) leaderboardsMap[configId] = {};
     leaderboardsMap[configId][userId] = optimisticRecord;
     invalidateRankedLeaderboardCache(configId);
+    sortConfigsByLeaderboardSize();
     renderConfigsUI();
     renderLeaderboard();
   }
@@ -827,6 +829,7 @@ async function submitTimeToLeaderboard(durationMs, sessionData) {
     if (!timeLeaderboardsMap[configId]) timeLeaderboardsMap[configId] = {};
     timeLeaderboardsMap[configId][userId] = optimisticRecord;
     invalidateRankedLeaderboardCache(configId, 'all');
+    sortConfigsByLeaderboardSize();
     renderConfigsUI();
     renderLeaderboard();
   }
@@ -1027,6 +1030,7 @@ async function deleteUserFromFirebase(targetUserId, knownSecret) {
       }
     }
   });
+  sortConfigsByLeaderboardSize();
   renderConfigsUI();
   renderLeaderboard();
   if (hasEntries) {

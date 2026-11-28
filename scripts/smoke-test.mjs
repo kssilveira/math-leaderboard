@@ -736,7 +736,9 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
       { id: 'cfg_geo_flag_country', category: 'geo', type: 'quiz', label: 'Flag' },
       { id: 'cfg_geo_flag_country_p1', parentId: 'cfg_geo_flag_country', partIndex: 1, isMini: true, category: 'geo', type: 'quiz' },
       { id: 'cfg_geo_flag_country_p2', parentId: 'cfg_geo_flag_country', partIndex: 2, isMini: true, category: 'geo', type: 'quiz' },
+      { id: 'cfg_geo_map_country', category: 'geo', type: 'quiz', label: 'Map' },
       { id: 'cfg_other_morse_char', category: 'other', type: 'quiz', label: 'Morse' },
+      { id: 'cfg_chem_symbol_name', category: 'other', type: 'quiz', label: 'Chem' },
     ],
     configs: [],
     configsByIdMap: new Map(),
@@ -746,10 +748,11 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
     leaderboardsMap: {
       cfg_geo_flag_country: { u1: { score: 10 } },
       cfg_geo_flag_country_p1: { u1: { score: 5 }, u2: { score: 6 }, u3: { score: 7 } },
+      cfg_geo_map_country: { u1: { score: 9 }, u2: { score: 10 } },
       cfg_other_morse_char: { u1: { score: 8 }, u2: { score: 9 } },
     },
     timeLeaderboardsMap: {
-      cfg_other_morse_char: { u1: { durationMs: 30000 }, u2: { durationMs: 35000 }, u3: { durationMs: 40000 } },
+      cfg_other_morse_char: { u1: { durationMs: 30000 } },
     },
     localStorage: { getItem: () => null, setItem: () => {} },
   };
@@ -764,20 +767,59 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
   assert.equal(cfgCtx.getPartConfigsForBase('cfg_geo_flag_country').length, 2);
   assert.equal(cfgCtx.getActiveConfig().id, 'cfg_other_morse_char');
 
-  // In 1min mode: geo family size = 1 + 3 = 4 > other = 2
+  // Strict mode leaderboard size lookup without cross-mode fallback
+  assert.equal(cfgCtx.getLeaderboardSize('cfg_geo_flag_country', '1min'), 1);
+  assert.equal(cfgCtx.getLeaderboardSize('cfg_geo_flag_country', 'all'), 0);
+  assert.equal(cfgCtx.getLeaderboardSize('cfg_other_morse_char', 'all'), 1);
+
+  // In 1min mode: geo family size = 1 + 3 = 4 > geo_map (2) = other_morse (2) > chem (0)
   cfgCtx.sortConfigsByLeaderboardSize();
   assert.equal(cfgCtx.configs[0].id, 'cfg_geo_flag_country');
   assert.equal(cfgCtx.getConfigFamilyLeaderboardSize(cfgCtx.configs[0]), 4);
+  assert.ok(cfgCtx.compareCategoriesByPopularity('geo', 'other') < 0);
 
-  // Switching to all mode automatically recomputes cache: other = 3 > geo family = 1 + 0 (fallback 1+3=4? Wait: fallback per cfg)
-  // For cfg_geo_flag_country (1) + p1 (3) = 4 via 1min fallback, vs cfg_other_morse_char = 3; update timeLeaderboardsMap to 5
-  cfgCtx.timeLeaderboardsMap.cfg_other_morse_char.u4 = { durationMs: 42000 };
-  cfgCtx.timeLeaderboardsMap.cfg_other_morse_char.u5 = { durationMs: 45000 };
-  cfgCtx.invalidateConfigPopularityCache();
+  // In all mode: cfg_other_morse_char (1 Time Attack entry) beats cfg_geo_flag_country (0 Time Attack, 4 1min)
+  // and family size in all mode only sums Time Attack entries
   cfgCtx.activeGameMode = 'all';
   cfgCtx.sortConfigsByLeaderboardSize();
   assert.equal(cfgCtx.configs[0].id, 'cfg_other_morse_char');
-  assert.equal(cfgCtx.getCategoryMaxLeaderboardSize('other'), 5);
+  assert.equal(cfgCtx.getConfigFamilyLeaderboardSize(cfgCtx.configs[0]), 1);
+  const geoFlagCfg = cfgCtx.configs.find((c) => c.id === 'cfg_geo_flag_country');
+  assert.equal(cfgCtx.getConfigFamilyLeaderboardSize(geoFlagCfg), 0);
+  assert.equal(cfgCtx.getCategoryMaxLeaderboardSize('other'), 1);
+  assert.equal(cfgCtx.getCategoryMaxLeaderboardSize('geo'), 0);
+  assert.ok(cfgCtx.compareCategoriesByPopularity('other', 'geo') < 0);
+
+  // Configs tied at 0 in Time Attack tie-break by 1min family/direct popularity
+  const baseIdsAll = cfgCtx.getBaseConfigsForCategory('geo').map((c) => c.id);
+  assert.deepEqual(baseIdsAll, ['cfg_geo_flag_country', 'cfg_geo_map_country']);
+  const otherIdsAll = cfgCtx.getBaseConfigsForCategory('other').map((c) => c.id);
+  assert.deepEqual(otherIdsAll, ['cfg_other_morse_char', 'cfg_chem_symbol_name']);
+
+  // Tied non-zero Time Attack entries tie-break by 1min popularity; categories tied at 0 tie-break by 1min
+  cfgCtx.timeLeaderboardsMap.cfg_chem_symbol_name = { u1: { durationMs: 35000 } };
+  cfgCtx.timeLeaderboardsMap.cfg_geo_map_country = { u1: { durationMs: 32000 } };
+  cfgCtx.invalidateConfigPopularityCache('all');
+  cfgCtx.sortConfigsByLeaderboardSize();
+  // morse (1 all, 2 1min) vs map (1 all, 2 1min): tied on config counts -> category 'other' (max 1, total 2) vs 'geo' (max 1, total 1)
+  assert.equal(cfgCtx.configs[0].id, 'cfg_other_morse_char');
+  assert.equal(cfgCtx.configs[1].id, 'cfg_geo_map_country');
+  // chem (1 all, 0 1min) beats geo_flag (0 all, 4 1min)
+  assert.equal(cfgCtx.configs[2].id, 'cfg_chem_symbol_name');
+  assert.equal(cfgCtx.configs[3].id, 'cfg_geo_flag_country');
+
+  // Category tie-breaker in 'all' mode when max/total Time Attack counts are equal (study vs lang both 0 in all, 0 vs 0 -> default order; add 1min counts to verify 1min tie-break)
+  cfgCtx.configs.push({ id: 'cfg_lang_en_pt', category: 'lang', type: 'quiz' });
+  cfgCtx.leaderboardsMap.cfg_lang_en_pt = { u1: { score: 10 }, u2: { score: 11 }, u3: { score: 12 } };
+  cfgCtx.invalidateConfigPopularityCache();
+  assert.ok(cfgCtx.compareCategoriesByPopularity('lang', 'math') < 0);
+
+  // Switching back to 1min uses independent 1min cache without stale bleed
+  cfgCtx.activeGameMode = '1min';
+  cfgCtx.sortConfigsByLeaderboardSize();
+  assert.equal(cfgCtx.configs[0].id, 'cfg_geo_flag_country');
+  assert.equal(cfgCtx.getCategoryMaxLeaderboardSize('geo'), 3);
+  assert.equal(cfgCtx.getCategoryMaxLeaderboardSize('other'), 2);
 
   // Wall-clock 1-Min remaining seconds helper from js/game.js
   const gameCtx = {

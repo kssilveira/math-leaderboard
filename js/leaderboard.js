@@ -35,7 +35,7 @@ function invalidateRankedLeaderboardCache(cfgId = null, mode = null) {
     else rankedTimeLeaderboardCache.clear();
   }
   if (typeof invalidateConfigPopularityCache === 'function') {
-    invalidateConfigPopularityCache();
+    invalidateConfigPopularityCache(mode);
   }
 }
 

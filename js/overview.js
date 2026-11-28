@@ -614,6 +614,9 @@ function renderUserPage() {
       if (typeof activeGameMode !== 'undefined' && activeGameMode !== mode) {
         activeGameMode = mode;
         localStorage.setItem(STORAGE_KEYS.activeGameMode, activeGameMode);
+        if (typeof sortConfigsByLeaderboardSize === 'function') {
+          sortConfigsByLeaderboardSize();
+        }
       }
       closeUserPage(cfg.id);
     });
@@ -670,6 +673,9 @@ function renderUserPage() {
       if (typeof activeGameMode !== 'undefined' && activeGameMode !== mode) {
         activeGameMode = mode;
         localStorage.setItem(STORAGE_KEYS.activeGameMode, activeGameMode);
+        if (typeof sortConfigsByLeaderboardSize === 'function') {
+          sortConfigsByLeaderboardSize();
+        }
       }
       closeUserPage(cfg.id);
       startGame(false);
