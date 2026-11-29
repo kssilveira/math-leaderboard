@@ -910,6 +910,7 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
     ALL_MODE_WRONG_PENALTY_MS: 3000,
     gameStartTime: 100000,
     wrongCount: 0,
+    allModeDeck: [],
     window: {},
     globalThis: {},
   };
@@ -928,6 +929,15 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
   assert.equal(gameCtx.getAllModeElapsedMs(110000, 100000, 1), 13000);
   assert.equal(gameCtx.getAllModeElapsedMs(110000, 100000, 10), 40000);
   assert.equal(gameCtx.getAllModeElapsedMs(90000, 100000, 2), 6000);
+
+  gameCtx.allModeDeck = [1, 2, 3];
+  gameCtx.requeueAllModeQuestion({ op: '?', nums: [0, 1, 0] });
+  assert.deepEqual(Array.from(gameCtx.allModeDeck), [1, 2, 3, 0]);
+  gameCtx.requeueAllModeQuestion({ op: '?', nums: [0, 1, 0] });
+  assert.deepEqual(Array.from(gameCtx.allModeDeck), [1, 2, 0, 3, 0]);
+  gameCtx.allModeDeck = [2, 5];
+  gameCtx.requeueAllModeQuestion({ op: '?', nums: [5, 1, 5] });
+  assert.deepEqual(Array.from(gameCtx.allModeDeck), [5, 2, 5]);
 
   // Time Attack tie-breaker & session plausibility helpers from js/firebase.js
   const fbCtx = {

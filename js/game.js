@@ -185,6 +185,15 @@ function generateRaceQuestion() {
   return generateRandomQuestion();
 }
 
+function getAllModeDeckItemKey(x) {
+  if (typeof x === 'number') return `quiz_${x}`;
+  if (x && typeof x === 'object') {
+    if ('qIdx' in x) return `quiz_${x.qIdx}`;
+    if (x.key !== undefined) return x.key;
+  }
+  return '';
+}
+
 function requeueAllModeQuestion(question) {
   if (!question) return;
   const item = question.op === '?'
@@ -196,11 +205,22 @@ function requeueAllModeQuestion(question) {
         answer: question.answer,
         key: question.key
       };
-  if (allModeDeck.length === 0) {
+  const itemKey = getAllModeDeckItemKey(item);
+  let insertIdx = allModeDeck.length;
+  while (
+    insertIdx > 0 &&
+    (getAllModeDeckItemKey(allModeDeck[insertIdx - 1]) === itemKey ||
+      (insertIdx < allModeDeck.length && getAllModeDeckItemKey(allModeDeck[insertIdx]) === itemKey))
+  ) {
+    insertIdx -= 1;
+  }
+  const hasAdjacentMatch =
+    (insertIdx > 0 && getAllModeDeckItemKey(allModeDeck[insertIdx - 1]) === itemKey) ||
+    (insertIdx < allModeDeck.length && getAllModeDeckItemKey(allModeDeck[insertIdx]) === itemKey);
+  if (hasAdjacentMatch) {
     allModeDeck.push(item);
   } else {
-    const pos = Math.min(allModeDeck.length, randomInt(2, 4));
-    allModeDeck.splice(pos, 0, item);
+    allModeDeck.splice(insertIdx, 0, item);
   }
 }
 
