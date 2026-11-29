@@ -70,7 +70,9 @@ function isBetterTimeAttackResult(candDurationMs, candWrong, existingEntry) {
 function isPlausibleTimeSession(durationMs, sessionData) {
   const maxDurationMs = typeof ALL_MODE_MAX_DURATION_MS === 'number' ? ALL_MODE_MAX_DURATION_MS : 1800000;
   const expectedTarget = typeof ALL_MODE_MAX_QUESTIONS === 'number' ? ALL_MODE_MAX_QUESTIONS : 60;
-  if (typeof durationMs !== 'number' || durationMs < 500 || durationMs > maxDurationMs) {
+  const minAvgMs = typeof MIN_AVG_QUESTION_MS === 'number' ? MIN_AVG_QUESTION_MS : 250;
+  const wrongPenaltyMs = typeof ALL_MODE_WRONG_PENALTY_MS === 'number' ? ALL_MODE_WRONG_PENALTY_MS : 3000;
+  if (typeof durationMs !== 'number' || durationMs < expectedTarget * minAvgMs || durationMs > maxDurationMs) {
     return false;
   }
   if (!sessionData) return true;
@@ -80,6 +82,8 @@ function isPlausibleTimeSession(durationMs, sessionData) {
   if (typeof sessionData.right === 'number' && sessionData.right !== targetCount) return false;
   const wrong = typeof sessionData.wrong === 'number' ? sessionData.wrong : 0;
   if (wrong < 0 || wrong > 500) return false;
+  const minExpectedDurationMs = targetCount * minAvgMs + wrong * (minAvgMs + wrongPenaltyMs);
+  if (durationMs < minExpectedDurationMs) return false;
   const qs = Array.isArray(sessionData.questions)
     ? sessionData.questions
     : (Array.isArray(sessionData.q) ? sessionData.q : []);
@@ -89,7 +93,7 @@ function isPlausibleTimeSession(durationMs, sessionData) {
       const dur = Array.isArray(item) ? Number(item[4]) : Number(item && item.durationMs);
       return sum + (dur || 0);
     }, 0);
-    if (totalMs / qs.length < MIN_AVG_QUESTION_MS) return false;
+    if (totalMs / qs.length < minAvgMs) return false;
   }
   return true;
 }

@@ -116,7 +116,7 @@
         <span class="switcher-label">Mode</span>
         <div id="mode-list" class="pill-list" role="tablist">
           <button type="button" class="pill-btn active" data-mode="1min" role="tab" aria-selected="true">⏱️ 1-Min</button>
-          <button type="button" class="pill-btn" data-mode="all" role="tab" aria-selected="false">🏁 60 Qs</button>
+          <button type="button" class="pill-btn" data-mode="all" role="tab" aria-selected="false" title="Answer 60 questions as fast as you can (+3s penalty per mistake)">🏁 60 Qs</button>
         </div>
         <div class="switcher-actions hidden">
           <button class="add-pill-btn expand-pill-btn hidden" type="button" aria-expanded="false" title="Expand or collapse modes">▾ All</button>
@@ -453,7 +453,10 @@
       <div class="game-hud">
         <div class="hud-stat">
           <span class="hud-label">Time</span>
-          <span id="timer-display" class="hud-value">60s</span>
+          <span class="hud-timer-wrap">
+            <span id="timer-display" class="hud-value">60s</span>
+            <span id="timer-penalty-flash" class="timer-penalty-flash hidden" aria-hidden="true">+3s</span>
+          </span>
         </div>
         <div class="hud-stat hud-score">
           <span id="hud-score-label" class="hud-label">Score</span>

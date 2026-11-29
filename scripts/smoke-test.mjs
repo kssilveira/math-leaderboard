@@ -904,10 +904,12 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
   assert.equal(cfgCtx.getCategoryMaxLeaderboardSize('geo'), 3);
   assert.equal(cfgCtx.getCategoryMaxLeaderboardSize('other'), 2);
 
-  // Wall-clock 1-Min remaining seconds helper from js/game.js
+  // Wall-clock 1-Min remaining seconds & Time Attack penalty helpers from js/game.js
   const gameCtx = {
     GAME_DURATION_SECONDS: 60,
+    ALL_MODE_WRONG_PENALTY_MS: 3000,
     gameStartTime: 100000,
+    wrongCount: 0,
     window: {},
     globalThis: {},
   };
@@ -922,10 +924,16 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
   assert.equal(gameCtx.getOneMinRemainingSeconds(160000, 100000, 60), 0);
   assert.equal(gameCtx.getOneMinRemainingSeconds(220000, 100000, 60), 0);
 
+  assert.equal(gameCtx.getAllModeElapsedMs(110000, 100000, 0), 10000);
+  assert.equal(gameCtx.getAllModeElapsedMs(110000, 100000, 1), 13000);
+  assert.equal(gameCtx.getAllModeElapsedMs(110000, 100000, 10), 40000);
+  assert.equal(gameCtx.getAllModeElapsedMs(90000, 100000, 2), 6000);
+
   // Time Attack tie-breaker & session plausibility helpers from js/firebase.js
   const fbCtx = {
     ALL_MODE_MAX_QUESTIONS: 60,
     ALL_MODE_MAX_DURATION_MS: 1800000,
+    ALL_MODE_WRONG_PENALTY_MS: 3000,
     MIN_AVG_QUESTION_MS: 250,
     window: {},
     globalThis: {}
@@ -942,8 +950,50 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
   assert.equal(fbCtx.isBetterTimeAttackResult(40000, 3, { durationMs: 40000, wrong: 2 }), false);
   assert.equal(fbCtx.isBetterTimeAttackResult(41000, 0, { durationMs: 40000, wrong: 5 }), false);
   assert.equal(fbCtx.isPlausibleTimeSession(40000, { completedAll: true, targetCount: 60, right: 60, wrong: 0 }), true);
+  assert.equal(fbCtx.isPlausibleTimeSession(14999, { completedAll: true, targetCount: 60, right: 60, wrong: 0 }), false);
+  assert.equal(fbCtx.isPlausibleTimeSession(15000, { completedAll: true, targetCount: 60, right: 60, wrong: 0 }), true);
+  assert.equal(fbCtx.isPlausibleTimeSession(47499, { completedAll: true, targetCount: 60, right: 60, wrong: 10 }), false);
+  assert.equal(fbCtx.isPlausibleTimeSession(47500, { completedAll: true, targetCount: 60, right: 60, wrong: 10 }), true);
+  assert.equal(
+    fbCtx.isPlausibleTimeSession(220000, {
+      completedAll: true,
+      targetCount: 60,
+      right: 60,
+      wrong: 60,
+      questions: Array.from({ length: 120 }, () => ({ durationMs: 120 })),
+    }),
+    false
+  );
   assert.equal(fbCtx.isPlausibleTimeSession(40000, { completedAll: true, targetCount: 36, right: 36, wrong: 0 }), false);
   assert.equal(fbCtx.isPlausibleTimeSession(40000, { completedAll: true, targetCount: 100, right: 100, wrong: 0 }), false);
+
+  // Time Attack replay timeline includes +3s penalty gap on wrong segments without shifting triggerMs
+  const allReplayTimeline = rt.buildReplayTimeline(
+    {
+      configId: 'cfg_geo_flag_country',
+      mode: 'all',
+      durationMs: 4900,
+      questions: [
+        { nums: [0, 1, 0], op: '?', missingIndex: 0, answers: ['Wrong'], wrongAnswers: ['Wrong'], right: 0, wrong: 1, durationMs: 500 },
+        { nums: [0, 1, 0], op: '?', missingIndex: 0, answers: ['Right'], wrongAnswers: [], right: 1, wrong: 0, durationMs: 950 },
+      ],
+    },
+    'cfg_geo_flag_country'
+  );
+  assert.equal(allReplayTimeline.totalDurationMs, 4900);
+  assert.equal(allReplayTimeline.segments[0].endMs, 3950);
+  assert.ok(allReplayTimeline.segments[0].events[0].triggerMs <= 500);
+  assert.equal(allReplayTimeline.segments[1].startMs, 3950);
+
+  // Keyboard repeat guard and Firebase Realtime Database rules check
+  const appSource = readRoot('js/app.js');
+  const keydownIdx = appSource.indexOf("window.addEventListener('keydown'");
+  assert.ok(keydownIdx >= 0, 'keydown listener must exist in js/app.js');
+  assert.ok(appSource.slice(keydownIdx, keydownIdx + 200).includes('if (e.repeat) return;'), 'keydown listener must ignore key repeat');
+
+  const rulesJson = JSON.parse(readRoot('database.rules.json'));
+  const timeValidate = rulesJson?.rules?.timeLeaderboards?.$configId?.$userId?.['.validate'] || '';
+  assert.ok(timeValidate.includes("15000 + newData.child('wrong').val() * 3250"));
 });
 
 console.log('');

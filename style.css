@@ -1451,6 +1451,44 @@ html, body {
   white-space: nowrap;
 }
 
+.hud-timer-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+}
+
+.timer-penalty-flash {
+  position: absolute;
+  left: calc(100% + 4px);
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--wrong);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.timer-penalty-flash.animate {
+  animation: timerPenaltyPop 0.75s ease-out forwards;
+}
+
+@keyframes timerPenaltyPop {
+  0% {
+    opacity: 0;
+    transform: translateY(-30%) scale(0.85);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-55%) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-105%) scale(0.95);
+  }
+}
+
 .hud-subvalue {
   font-size: 1.15rem;
   font-weight: 700;
@@ -2361,6 +2399,10 @@ body.game-landscape .hud-label {
 body.game-landscape .hud-value {
   font-size: 1.12rem;
   line-height: 1.1;
+}
+
+body.game-landscape .timer-penalty-flash {
+  font-size: 0.68rem;
 }
 
 body.game-landscape .hud-subvalue {

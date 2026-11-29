@@ -335,9 +335,21 @@ async function checkUrlReplayOnLoad() {
 function buildReplayTimeline(session, targetConfigId = activeConfigId) {
   const cfgId = (session && session.configId) || targetConfigId;
   const questions = (session.questions || []).map(q => normalizeQuestionRecord(q, cfgId));
+  const isAll = Boolean(session && session.mode === 'all');
+  const rawTotalMs = questions.reduce((sum, q) => sum + Math.max(150, q.durationMs || 800), 0);
+  const wrongSegCount = isAll
+    ? questions.reduce((sum, q) => sum + ((q.wrong > 0 && q.right === 0) ? 1 : 0), 0)
+    : 0;
+  const extraTotalMs = isAll && typeof session.durationMs === 'number' && session.durationMs > rawTotalMs
+    ? (session.durationMs - rawTotalMs)
+    : 0;
+  const perWrongExtraMs = wrongSegCount > 0 ? Math.round(extraTotalMs / wrongSegCount) : 0;
+
   let cursorMs = 0;
   const segments = questions.map((q, index) => {
-    const dur = Math.max(150, q.durationMs || 800);
+    const rawDur = Math.max(150, q.durationMs || 800);
+    const extraMs = (isAll && q.wrong > 0 && q.right === 0) ? perWrongExtraMs : 0;
+    const dur = rawDur + extraMs;
     const startMs = cursorMs;
     const endMs = startMs + dur;
     cursorMs = endMs;
@@ -348,10 +360,12 @@ function buildReplayTimeline(session, targetConfigId = activeConfigId) {
     ];
     const k = attempts.length;
     const events = attempts.map((att, attIdx) => {
-      const triggerMs = startMs + Math.round(((attIdx + 1) / (k + 0.15)) * dur);
+      const triggerMs = startMs + Math.round(((attIdx + 1) / (k + 0.15)) * rawDur);
       const clearMs = att.isRight
         ? endMs
-        : Math.min(endMs - 20, triggerMs + Math.max(120, Math.round((dur / (k + 1)) * 0.6)));
+        : (extraMs > 0
+            ? Math.max(triggerMs + 120, endMs - 20)
+            : Math.min(endMs - 20, triggerMs + Math.max(120, Math.round((rawDur / (k + 1)) * 0.6))));
       return {
         ...att,
         triggerMs,
@@ -753,6 +767,7 @@ async function startReplay(session) {
   }
 
   closeNewConfigPanel();
+  if (typeof clearTimerPenaltyFlash === 'function') clearTimerPenaltyFlash();
   isReplaying = true;
   isReplayPaused = false;
   replayElapsedMs = 0;

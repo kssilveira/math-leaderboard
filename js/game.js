@@ -508,7 +508,7 @@ function renderOpponentQuestion(oppName, oppStats) {
 
 function updateRaceHud() {
   if (!isRaceMode || !raceSessionData || !raceHudBar) return;
-  const elapsedMs = Date.now() - gameStartTime;
+  const elapsedMs = activePlayMode === 'all' ? getAllModeElapsedMs() : (Date.now() - gameStartTime);
   const oppStats = getOpponentStatsAt(raceSessionData.timeline, elapsedMs);
   const oppName = raceSessionData.session.username || 'Opponent';
 
@@ -548,6 +548,51 @@ function tickRaceHud() {
   raceRafId = requestAnimationFrame(tickRaceHud);
 }
 
+function getAllModeElapsedMs(
+  nowMs = Date.now(),
+  startMs = gameStartTime,
+  wrong = wrongCount,
+  penaltyMs = typeof ALL_MODE_WRONG_PENALTY_MS === 'number' ? ALL_MODE_WRONG_PENALTY_MS : 3000
+) {
+  const rawElapsedMs = Math.max(0, nowMs - startMs);
+  const wrongPenaltyMs = Math.max(0, Number(wrong) || 0) * Math.max(0, Number(penaltyMs) || 0);
+  return rawElapsedMs + wrongPenaltyMs;
+}
+
+function clearTimerPenaltyFlash() {
+  if (typeof timerPenaltyTimeout !== 'undefined' && timerPenaltyTimeout) {
+    clearTimeout(timerPenaltyTimeout);
+    timerPenaltyTimeout = null;
+  }
+  if (typeof timerPenaltyFlash === 'undefined' || !timerPenaltyFlash) return;
+  timerPenaltyFlash.classList.remove('animate');
+  timerPenaltyFlash.classList.add('hidden');
+}
+
+function flashTimerPenalty(
+  penaltyMs = typeof ALL_MODE_WRONG_PENALTY_MS === 'number' ? ALL_MODE_WRONG_PENALTY_MS : 3000
+) {
+  if (typeof timerPenaltyFlash === 'undefined' || !timerPenaltyFlash) return;
+  if (typeof timerPenaltyTimeout !== 'undefined' && timerPenaltyTimeout) {
+    clearTimeout(timerPenaltyTimeout);
+    timerPenaltyTimeout = null;
+  }
+  const sec = Math.max(1, Math.round((Number(penaltyMs) || 3000) / 1000));
+  timerPenaltyFlash.textContent = `+${sec}s`;
+  timerPenaltyFlash.classList.remove('hidden', 'animate');
+  void timerPenaltyFlash.offsetWidth;
+  timerPenaltyFlash.classList.add('animate');
+  if (typeof timerPenaltyTimeout !== 'undefined') {
+    timerPenaltyTimeout = setTimeout(() => {
+      timerPenaltyTimeout = null;
+      if (timerPenaltyFlash) {
+        timerPenaltyFlash.classList.remove('animate');
+        timerPenaltyFlash.classList.add('hidden');
+      }
+    }, 780);
+  }
+}
+
 function stopStopwatch() {
   if (stopwatchRafId) {
     cancelAnimationFrame(stopwatchRafId);
@@ -560,7 +605,7 @@ function tickStopwatch() {
     stopwatchRafId = null;
     return;
   }
-  const elapsedMs = Math.max(0, Date.now() - gameStartTime);
+  const elapsedMs = getAllModeElapsedMs();
   timerDisplay.textContent = formatDurationMs(elapsedMs);
   if (isRaceMode) {
     updateRaceHud();
@@ -588,7 +633,7 @@ function updateHud() {
     scoreDisplay.textContent = `${rightCount} / ${targetCount}`;
     rightDisplay.textContent = rightCount;
     wrongDisplay.textContent = wrongCount;
-    const elapsedMs = isAllReplay ? replayElapsedMs : Math.max(0, Date.now() - gameStartTime);
+    const elapsedMs = isAllReplay ? replayElapsedMs : getAllModeElapsedMs();
     timerDisplay.textContent = formatDurationMs(elapsedMs);
     if (isRaceMode && isAllLive) {
       updateRaceHud();
@@ -732,6 +777,7 @@ function handleChoiceInput(choiceIdx) {
   }
   if (activePlayMode === 'all' && !isPracticeMode) {
     requeueAllModeQuestion(currentQuestion);
+    flashTimerPenalty();
   }
   updateHud();
   if (isPracticeMode) {
@@ -820,6 +866,7 @@ function handleDigitInput(digitStr) {
   }
   if (activePlayMode === 'all' && !isPracticeMode) {
     requeueAllModeQuestion(currentQuestion);
+    flashTimerPenalty();
     updateHud();
     renderQuestion();
     quizChoiceLockTimeout = setTimeout(() => {
@@ -1005,6 +1052,7 @@ async function startGame(practice = false, raceTargetSession = null) {
   if (isPlaying || isLoadingStudyPack) return;
   stopCelebration();
   stopStopwatch();
+  clearTimerPenaltyFlash();
   if (raceRafId) {
     cancelAnimationFrame(raceRafId);
     raceRafId = null;
@@ -1186,6 +1234,7 @@ async function finishGame(saveScore) {
   clearInterval(timerInterval);
   timerInterval = null;
   stopStopwatch();
+  clearTimerPenaltyFlash();
   if (quizChoiceLockTimeout) {
     clearTimeout(quizChoiceLockTimeout);
     quizChoiceLockTimeout = null;
@@ -1232,10 +1281,11 @@ async function finishGame(saveScore) {
   if (raceHudBar) raceHudBar.classList.add('hidden');
   if (raceOppEq) raceOppEq.classList.add('hidden');
 
-  const rawDurationMs = Math.max(1, Date.now() - gameStartTime);
+  const finishNowMs = Date.now();
+  const rawDurationMs = Math.max(1, finishNowMs - gameStartTime);
   const gameDurationMs = finishedMode === '1min'
     ? Math.min(GAME_DURATION_SECONDS * 1000, rawDurationMs)
-    : rawDurationMs;
+    : Math.max(1, getAllModeElapsedMs(finishNowMs, gameStartTime, wrongCount));
 
   if (currentQuestionRecord && currentQuestionRecord.wrong > 0) {
     const endTimeMs = finishedMode === '1min'
@@ -1303,11 +1353,16 @@ async function finishGame(saveScore) {
 
       if (replayLastBtn) replayLastBtn.classList.toggle('hidden', normalizedQuestions.length === 0);
 
+      const penaltySec = Math.round(
+        (wrongCount * (typeof ALL_MODE_WRONG_PENALTY_MS === 'number' ? ALL_MODE_WRONG_PENALTY_MS : 3000)) / 1000
+      );
+      const wrongPenaltyText = wrongCount > 0 ? ` (+${penaltySec}s)` : '';
+
       if (!saveScore || !completedAll) {
         lastResult.classList.remove('new-high-score');
         lastScoreLabel.textContent = `Ended Early (${rightCount}/${finishedTargetCount}) · Not Ranked`;
         lastScoreValue.textContent = formatDurationMs(gameDurationMs);
-        lastScoreDetail.textContent = `${rightCount}/${finishedTargetCount} right · ${wrongCount} wrong`;
+        lastScoreDetail.textContent = `${rightCount}/${finishedTargetCount} right · ${wrongCount} wrong${wrongPenaltyText}`;
         lastResult.classList.remove('hidden');
         return;
       }
@@ -1332,6 +1387,18 @@ async function finishGame(saveScore) {
         return;
       }
 
+      const isPlausible = typeof isPlausibleTimeSession === 'function'
+        ? isPlausibleTimeSession(gameDurationMs, sessionRecord)
+        : true;
+      if (!isPlausible) {
+        lastResult.classList.remove('new-high-score');
+        lastScoreLabel.textContent = 'Completed · Too Fast to Rank';
+        lastScoreValue.textContent = formatDurationMs(gameDurationMs);
+        lastScoreDetail.textContent = `${rightCount}/${finishedTargetCount} right · ${wrongCount} wrong${wrongPenaltyText}`;
+        lastResult.classList.remove('hidden');
+        return;
+      }
+
       const cachedEntry = timeLeaderboardsMap[activeConfigId] && timeLeaderboardsMap[activeConfigId][userId];
       const hasCached = Boolean(cachedEntry && typeof cachedEntry.durationMs === 'number' && cachedEntry.durationMs > 0);
       const isInitialNewBest = typeof isBetterTimeAttackResult === 'function'
@@ -1344,7 +1411,7 @@ async function finishGame(saveScore) {
         ? '★ New Best Time!'
         : (isCleanerTie ? '★ New Best (Fewer Mistakes)!' : 'Last Time');
       lastScoreValue.textContent = formatDurationMs(gameDurationMs);
-      lastScoreDetail.textContent = `${rightCount}/${finishedTargetCount} right · ${wrongCount} wrong`;
+      lastScoreDetail.textContent = `${rightCount}/${finishedTargetCount} right · ${wrongCount} wrong${wrongPenaltyText}`;
       lastResult.classList.remove('hidden');
       triggerCelebration(isInitialNewBest);
       await submitTimeToLeaderboard(gameDurationMs, sessionRecord);

@@ -28,6 +28,7 @@ const STORAGE_KEYS = {
 const GAME_DURATION_SECONDS = 60;
 const ALL_MODE_MAX_QUESTIONS = 60;
 const ALL_MODE_MAX_DURATION_MS = 1800000;
+const ALL_MODE_WRONG_PENALTY_MS = 3000;
 const ALL_OPS = ['+', '-', '×', '÷'];
 const COMPACT_OPS = ['+', '-', '×', '÷', '?'];
 const MAX_LOCAL_USERS = 8;
@@ -80,6 +81,7 @@ let activePlayMode = '1min';
 let allModeDeck = [];
 let allModeTargetCount = 0;
 let stopwatchRafId = null;
+let timerPenaltyTimeout = null;
 const rawSavedCategory = localStorage.getItem(STORAGE_KEYS.activeCategory);
 let activeCategory = rawSavedCategory === 'chem' ? 'other' : (rawSavedCategory || 'math');
 const VALID_LANG_FILTERS = ['en', 'pt', 'es', 'fr', 'de'];
@@ -316,6 +318,7 @@ const sortOrderBtn = document.getElementById('sort-order-btn');
 const sortPracticeBtn = document.getElementById('sort-practice-btn');
 const reviewList = document.getElementById('review-list');
 const timerDisplay = document.getElementById('timer-display');
+const timerPenaltyFlash = document.getElementById('timer-penalty-flash');
 const hudScoreLabel = document.getElementById('hud-score-label');
 const scoreDisplay = document.getElementById('score-display');
 const rightDisplay = document.getElementById('right-display');
@@ -820,6 +823,7 @@ if (quizChoicesEl) {
 // Physical keyboard support (0-9 and - for Math; 1/2 or ArrowLeft/ArrowRight for Quiz)
 window.addEventListener('keydown', (e) => {
   if (!isPlaying) return;
+  if (e.repeat) return;
   if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
   if (isPracticeWrongPaused) {
     if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === '1' || e.key === '2') {
