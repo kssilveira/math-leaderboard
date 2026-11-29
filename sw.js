@@ -1,4 +1,4 @@
-const CACHE_NAME = 'math-leaderboard-v92';
+const CACHE_NAME = 'math-leaderboard-v93';
 const STUDY_DATA_CACHE = 'math-leaderboard-study-data-v1';
 const APP_SHELL = [
   './',

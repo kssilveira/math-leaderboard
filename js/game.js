@@ -800,7 +800,7 @@ function handleChoiceInput(choiceIdx) {
       if (isPlaying && !isReplaying) {
         nextQuestion();
       }
-    }, activePlayMode === 'all' ? 450 : 190);
+    }, 190);
   }
 }
 
@@ -874,7 +874,7 @@ function handleDigitInput(digitStr) {
       if (isPlaying && !isReplaying) {
         nextQuestion();
       }
-    }, 350);
+    }, 190);
     return;
   }
   updateHud();
