@@ -500,3 +500,79 @@ function migrateRenamedConfigsInLocalStorage() {
     }
   } catch (_) {}
 }
+
+function applyLegacyWrongPenaltyToAllSession(session, penaltyMs, maxDurationMs, cutoffMs) {
+  if (!session || typeof session !== 'object') return false;
+  let changed = false;
+  if (session.opponent && typeof session.opponent === 'object') {
+    if (applyLegacyWrongPenaltyToAllSession(session.opponent, penaltyMs, maxDurationMs, cutoffMs)) {
+      changed = true;
+    }
+  }
+  const wrong = typeof session.wrong === 'number' ? session.wrong : 0;
+  if (wrong <= 0 || typeof session.durationMs !== 'number' || session.durationMs <= 0 || session.wrongPenaltyApplied) {
+    return changed;
+  }
+  const qList = Array.isArray(session.q) && session.q.length > 0
+    ? session.q
+    : (Array.isArray(session.questions) && session.questions.length > 0 ? session.questions : null);
+
+  let needsMigration = false;
+  if (qList) {
+    const sumQ = qList.reduce((sum, item) => {
+      const dur = Array.isArray(item) ? Number(item[4]) : Number(item && item.durationMs);
+      return sum + (dur || 0);
+    }, 0);
+    if ((session.durationMs - sumQ) / wrong < 2000) {
+      needsMigration = true;
+    }
+  } else {
+    const playedAt = Number(session.playedAt || session.timestamp || 0);
+    if (playedAt > 0 && playedAt < cutoffMs) {
+      needsMigration = true;
+    }
+  }
+
+  if (needsMigration) {
+    session.durationMs = Math.min(maxDurationMs, session.durationMs + wrong * penaltyMs);
+    if (!qList) {
+      session.wrongPenaltyApplied = true;
+    }
+    changed = true;
+  }
+  return changed;
+}
+
+function migrateTimeAttackPenaltyInLocalStorage() {
+  const penaltyMs = typeof ALL_MODE_WRONG_PENALTY_MS === 'number' ? ALL_MODE_WRONG_PENALTY_MS : 3000;
+  const maxDurationMs = typeof ALL_MODE_MAX_DURATION_MS === 'number' ? ALL_MODE_MAX_DURATION_MS : 1800000;
+  const cutoffMs = 1795941000000; // 2026-11-29T08:30:00Z
+
+  try {
+    const rawHistory = localStorage.getItem(STORAGE_KEYS.gameHistory);
+    if (!rawHistory) return false;
+    const map = JSON.parse(rawHistory);
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return false;
+
+    let changed = false;
+    Object.keys(map).forEach((compKey) => {
+      if (!compKey.endsWith('__all')) return;
+      const list = map[compKey];
+      if (!Array.isArray(list)) return;
+      list.forEach((session) => {
+        if (applyLegacyWrongPenaltyToAllSession(session, penaltyMs, maxDurationMs, cutoffMs)) {
+          changed = true;
+        }
+      });
+    });
+
+    if (changed) {
+      gameHistoryCache = map;
+      bestLocalSessionCache.clear();
+      localStorage.setItem(STORAGE_KEYS.gameHistory, JSON.stringify(map));
+    }
+    return changed;
+  } catch (_) {
+    return false;
+  }
+}

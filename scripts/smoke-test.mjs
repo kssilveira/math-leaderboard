@@ -994,6 +994,85 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
   const rulesJson = JSON.parse(readRoot('database.rules.json'));
   const timeValidate = rulesJson?.rules?.timeLeaderboards?.$configId?.$userId?.['.validate'] || '';
   assert.ok(timeValidate.includes("15000 + newData.child('wrong').val() * 3250"));
+
+  // Idempotent localStorage Time Attack penalty migration in js/storage.js
+  const storageBacking = new Map();
+  const mockLocalStorage = {
+    getItem: (k) => (storageBacking.has(k) ? storageBacking.get(k) : null),
+    setItem: (k, v) => storageBacking.set(k, String(v)),
+    removeItem: (k) => storageBacking.delete(k),
+  };
+  const storageCtx = {
+    STORAGE_KEYS: { gameHistory: 'math_game_history_v1', questionStats: 'math_question_stats_v1' },
+    ALL_MODE_MAX_QUESTIONS: 60,
+    ALL_MODE_MAX_DURATION_MS: 1800000,
+    ALL_MODE_WRONG_PENALTY_MS: 3000,
+    gameHistoryCache: null,
+    bestLocalSessionCache: new Map(),
+    localStorage: mockLocalStorage,
+    window: {},
+    globalThis: {},
+  };
+  storageCtx.window = storageCtx;
+  storageCtx.globalThis = storageCtx;
+  vm.createContext(storageCtx);
+  vm.runInContext(readRoot('js/storage.js'), storageCtx, { filename: 'js/storage.js' });
+
+  const initialHistory = {
+    'u1__cfg_geo_flag_country__all': [
+      {
+        mode: 'all',
+        wrong: 4,
+        right: 60,
+        targetCount: 60,
+        durationMs: 71714,
+        playedAt: 1795899150476,
+        q: [[0, 1, 0, 0, 69878, ['x'], 1]],
+      },
+      {
+        mode: 'all',
+        wrong: 0,
+        right: 60,
+        targetCount: 60,
+        durationMs: 56513,
+        playedAt: 1795898022383,
+        q: [[0, 1, 0, 0, 56513]],
+      },
+      {
+        mode: 'all',
+        wrong: 2,
+        right: 60,
+        targetCount: 60,
+        durationMs: 60000,
+        playedAt: 1795890000000,
+      },
+    ],
+    'u1__cfg_geo_flag_country': [
+      {
+        mode: '1min',
+        wrong: 3,
+        right: 25,
+        score: 22,
+        durationMs: 60000,
+        playedAt: 1795890000000,
+      },
+    ],
+  };
+  mockLocalStorage.setItem('math_game_history_v1', JSON.stringify(initialHistory));
+
+  assert.equal(storageCtx.migrateTimeAttackPenaltyInLocalStorage(), true);
+  const migratedOnce = JSON.parse(mockLocalStorage.getItem('math_game_history_v1'));
+  assert.equal(migratedOnce['u1__cfg_geo_flag_country__all'][0].durationMs, 83714);
+  assert.equal(migratedOnce['u1__cfg_geo_flag_country__all'][1].durationMs, 56513);
+  assert.equal(migratedOnce['u1__cfg_geo_flag_country__all'][2].durationMs, 66000);
+  assert.equal(migratedOnce['u1__cfg_geo_flag_country__all'][2].wrongPenaltyApplied, true);
+  assert.equal(migratedOnce['u1__cfg_geo_flag_country'][0].durationMs, 60000);
+
+  // Second run must be a no-op (idempotent)
+  assert.equal(storageCtx.migrateTimeAttackPenaltyInLocalStorage(), false);
+  const migratedTwice = JSON.parse(mockLocalStorage.getItem('math_game_history_v1'));
+  assert.equal(migratedTwice['u1__cfg_geo_flag_country__all'][0].durationMs, 83714);
+  assert.equal(migratedTwice['u1__cfg_geo_flag_country__all'][2].durationMs, 66000);
 });
 
 console.log('');

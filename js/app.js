@@ -903,6 +903,7 @@ initSpeechVoices();
 updateSoundToggleUI();
 initUsers();
 migrateRenamedConfigsInLocalStorage();
+migrateTimeAttackPenaltyInLocalStorage();
 initConfigs();
 initInstallPrompt();
 syncFromFirebase();
