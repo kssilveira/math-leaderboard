@@ -482,6 +482,14 @@ html, body {
   border-bottom: 1px dashed var(--border);
 }
 
+.overview-include-counts {
+  align-self: center;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .overview-filter-label {
   font-size: 0.68rem;
   font-weight: 700;
@@ -1338,8 +1346,9 @@ html, body {
 .scope-pill {
   flex: 1;
   text-align: center;
-  padding: 4px 10px;
-  font-size: 0.78rem;
+  padding: 4px 6px;
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
 
 .review-list {

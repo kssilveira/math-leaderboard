@@ -251,20 +251,40 @@ function isNonEmptyAndNotSoleFirst(perf) {
 }
 
 function filterOverviewScopedItems(items) {
+  const allItems = [];
   const fullItems = [];
   const miniItems = [];
   items.forEach((it) => {
-    const baseVisible = isOverviewConfigVisible(it.cfg);
-    const forceInclude = overviewIncludeNonFirst && isNonEmptyAndNotSoleFirst(it.perf);
-    const mini = isMiniConfig(it.cfg);
-    if ((!mini && baseVisible) || forceInclude) {
+    const visible =
+      isOverviewConfigVisible(it.cfg) ||
+      (overviewIncludeNonFirst && isNonEmptyAndNotSoleFirst(it.perf));
+    if (!visible) return;
+    allItems.push(it);
+    if (isMiniConfig(it.cfg)) {
+      miniItems.push(it);
+    } else {
       fullItems.push(it);
     }
-    if ((mini && baseVisible) || forceInclude) {
-      miniItems.push(it);
-    }
   });
-  return { fullItems, miniItems };
+  return { allItems, fullItems, miniItems };
+}
+
+function countNonEmptyNotSoleFirst(targetUserId, mode) {
+  if (!targetUserId || typeof getLeaderboardsMapForMode !== 'function' || typeof configs === 'undefined') {
+    return { total: 0, full: 0, mini: 0 };
+  }
+  const boardsMap = getLeaderboardsMapForMode(mode);
+  if (!boardsMap) return { total: 0, full: 0, mini: 0 };
+  let full = 0;
+  let mini = 0;
+  configs.forEach((cfg) => {
+    if (!cfg || !boardsMap[cfg.id]) return;
+    const perf = getUserConfigPerformance(targetUserId, cfg.id, mode);
+    if (!isNonEmptyAndNotSoleFirst(perf)) return;
+    if (isMiniConfig(cfg)) mini += 1;
+    else full += 1;
+  });
+  return { total: full + mini, full, mini };
 }
 
 function renderOverviewFilterControls(panelEl, toggleBtnEl, isOpen, onChanged, options = {}) {
@@ -272,16 +292,29 @@ function renderOverviewFilterControls(panelEl, toggleBtnEl, isOpen, onChanged, o
   sanitizeOverviewExcludedTags(groups);
   const offCount = overviewExcludedTags.size;
   const hasActiveFilters = offCount > 0 || overviewIncludeNonFirst;
+  const targetUserId = (options && options.targetUserId) || (typeof userId !== 'undefined' ? userId : '');
+  const mode = (options && options.mode === 'all') ? 'all' : '1min';
+  const counts1Min = (overviewIncludeNonFirst || isOpen) ? countNonEmptyNotSoleFirst(targetUserId, '1min') : null;
+  const countsAll = (overviewIncludeNonFirst || isOpen) ? countNonEmptyNotSoleFirst(targetUserId, 'all') : null;
+  const curCounts = mode === 'all' ? countsAll : counts1Min;
+  const otherCounts = mode === 'all' ? counts1Min : countsAll;
+  const otherModeIcon = mode === 'all' ? '⏱️' : '🏁';
 
   if (toggleBtnEl) {
+    const otherSuffix = otherCounts && otherCounts.total > 0 ? ` · ${otherModeIcon}${otherCounts.total}` : '';
     if (offCount > 0 && overviewIncludeNonFirst) {
-      toggleBtnEl.textContent = `🎛️ Filters (${offCount} off · +not #1)`;
+      toggleBtnEl.textContent = `🎛️ Filters (${offCount} off · +not #1${otherSuffix})`;
     } else if (offCount > 0) {
       toggleBtnEl.textContent = `🎛️ Filters (${offCount} off)`;
     } else if (overviewIncludeNonFirst) {
-      toggleBtnEl.textContent = '🎛️ Filters (+not #1)';
+      toggleBtnEl.textContent = `🎛️ Filters (+not #1${otherSuffix})`;
     } else {
       toggleBtnEl.textContent = '🎛️ Filters';
+    }
+    if (overviewIncludeNonFirst && counts1Min && countsAll) {
+      toggleBtnEl.title = `Non-empty & not sole #1 — 1-Min: ${counts1Min.total} (${counts1Min.full} full, ${counts1Min.mini} mini) · 60 Qs: ${countsAll.total} (${countsAll.full} full, ${countsAll.mini} mini)`;
+    } else {
+      toggleBtnEl.title = '';
     }
     toggleBtnEl.classList.toggle('active', isOpen);
     toggleBtnEl.classList.toggle('has-filters', hasActiveFilters);
@@ -304,7 +337,7 @@ function renderOverviewFilterControls(panelEl, toggleBtnEl, isOpen, onChanged, o
   } else if (offCount > 0) {
     hint.textContent = `${offCount} unselected`;
   } else if (overviewIncludeNonFirst) {
-    hint.textContent = 'All games · + non-empty not #1 (Full & Mini)';
+    hint.textContent = 'Showing all games · + non-empty not #1';
   } else {
     hint.textContent = 'Showing all games';
   }
@@ -400,12 +433,15 @@ function renderOverviewFilterControls(panelEl, toggleBtnEl, isOpen, onChanged, o
   const includeBtn = document.createElement('button');
   includeBtn.type = 'button';
   includeBtn.className = 'pill-btn filter-chip' + (overviewIncludeNonFirst ? ' active' : '');
-  includeBtn.textContent = '⚔️ Non-empty & not #1';
+  includeBtn.textContent =
+    curCounts && curCounts.total > 0
+      ? `⚔️ Non-empty & not #1 (${curCounts.total})`
+      : '⚔️ Non-empty & not #1';
   includeBtn.setAttribute('aria-pressed', overviewIncludeNonFirst ? 'true' : 'false');
   includeBtn.title =
     options && options.isOtherUser
-      ? 'Always include non-empty leaderboards where this player is not sole #1 (Full & Mini, ignoring other filters)'
-      : 'Always include non-empty leaderboards where you are not sole #1 (Full & Mini, ignoring other filters)';
+      ? 'Always include non-empty leaderboards where this player is not sole #1 in the current mode & scope (ignoring tag filters)'
+      : 'Always include non-empty leaderboards where you are not sole #1 in the current mode & scope (ignoring tag filters)';
   includeBtn.addEventListener('click', () => {
     overviewIncludeNonFirst = !overviewIncludeNonFirst;
     saveOverviewIncludeNonFirst();
@@ -413,6 +449,13 @@ function renderOverviewFilterControls(panelEl, toggleBtnEl, isOpen, onChanged, o
   });
 
   includeChipsWrap.appendChild(includeBtn);
+  if (counts1Min && countsAll && (counts1Min.total > 0 || countsAll.total > 0)) {
+    const countsSpan = document.createElement('span');
+    countsSpan.className = 'overview-include-counts';
+    countsSpan.textContent = `⏱️ ${counts1Min.total} (${counts1Min.full}F·${counts1Min.mini}M) · 🏁 ${countsAll.total} (${countsAll.full}F·${countsAll.mini}M)`;
+    countsSpan.title = `Non-empty & not sole #1 across modes — 1-Min: ${counts1Min.full} full, ${counts1Min.mini} mini · 60 Qs: ${countsAll.full} full, ${countsAll.mini} mini`;
+    includeChipsWrap.appendChild(countsSpan);
+  }
   includeRow.append(includeLabelEl, includeChipsWrap);
   panelEl.appendChild(includeRow);
 
@@ -590,6 +633,8 @@ function renderUserPage() {
   const mode = (typeof userPageMode !== 'undefined' && userPageMode === 'all') ? 'all' : '1min';
   const isMe = viewedUserId === userId;
   renderOverviewFilterControls(userFiltersPanel, userFilterToggleBtn, isUserPageFiltersOpen, renderUserPage, {
+    targetUserId: viewedUserId,
+    mode,
     isOtherUser: !isMe
   });
   const resolvedName = resolveUsernameForUserId(viewedUserId, viewedUsername);
@@ -630,10 +675,16 @@ function renderUserPage() {
     cat: getConfigCategory(cfg),
     perf: getUserConfigPerformance(viewedUserId, cfg.id, mode)
   }));
-  const { fullItems, miniItems } = filterOverviewScopedItems(allItems);
+  const { allItems: filteredAllItems, fullItems, miniItems } = filterOverviewScopedItems(allItems);
   const fullPlayedCount = fullItems.filter(it => it.perf.hasPlayed).length;
   const miniPlayedCount = miniItems.filter(it => it.perf.hasPlayed).length;
+  const allPlayedCount = fullPlayedCount + miniPlayedCount;
 
+  if (typeof userScopeAllBtn !== 'undefined' && userScopeAllBtn) {
+    userScopeAllBtn.classList.toggle('active', userPageScope === 'all');
+    userScopeAllBtn.setAttribute('aria-selected', userPageScope === 'all' ? 'true' : 'false');
+    userScopeAllBtn.textContent = `All (${allPlayedCount}/${filteredAllItems.length})`;
+  }
   if (userScopeFullBtn) {
     userScopeFullBtn.classList.toggle('active', userPageScope === 'full');
     userScopeFullBtn.setAttribute('aria-selected', userPageScope === 'full' ? 'true' : 'false');
@@ -672,8 +723,14 @@ function renderUserPage() {
     }
   }
 
-  const scopedItems = userPageScope === 'mini' ? miniItems : fullItems;
-  const scopedPlayedCount = userPageScope === 'mini' ? miniPlayedCount : fullPlayedCount;
+  const scopedItems =
+    userPageScope === 'all'
+      ? filteredAllItems
+      : (userPageScope === 'mini' ? miniItems : fullItems);
+  const scopedPlayedCount =
+    userPageScope === 'all'
+      ? allPlayedCount
+      : (userPageScope === 'mini' ? miniPlayedCount : fullPlayedCount);
   if (userPageCountBadge) {
     userPageCountBadge.textContent = `${scopedPlayedCount} / ${scopedItems.length} games`;
   }
@@ -821,7 +878,11 @@ function renderOverview() {
   if (!overviewCard || !overviewList) return;
   const mode = (typeof activeGameMode !== 'undefined' && activeGameMode === 'all') ? 'all' : '1min';
   updateOverviewCollapseUI();
-  renderOverviewFilterControls(overviewFiltersPanel, overviewFilterToggleBtn, isOverviewFiltersOpen, renderOverview);
+  renderOverviewFilterControls(overviewFiltersPanel, overviewFilterToggleBtn, isOverviewFiltersOpen, renderOverview, {
+    targetUserId: userId,
+    mode,
+    isOtherUser: false
+  });
 
   if (overviewSortNextBtn) {
     overviewSortNextBtn.classList.toggle('active', overviewSortMode === 'next');
@@ -853,11 +914,20 @@ function renderOverview() {
       });
     }
   });
-  const { fullItems: fullOverviewItems, miniItems: miniOverviewItems } =
-    filterOverviewScopedItems(candidateItems);
+  const {
+    allItems: allOverviewItems,
+    fullItems: fullOverviewItems,
+    miniItems: miniOverviewItems
+  } = filterOverviewScopedItems(candidateItems);
   const fullPlayedCount = fullOverviewItems.filter(it => it.perf.hasPlayed).length;
   const miniPlayedCount = miniOverviewItems.filter(it => it.perf.hasPlayed).length;
+  const allPlayedCount = fullPlayedCount + miniPlayedCount;
 
+  if (typeof overviewScopeAllBtn !== 'undefined' && overviewScopeAllBtn) {
+    overviewScopeAllBtn.classList.toggle('active', overviewScope === 'all');
+    overviewScopeAllBtn.setAttribute('aria-selected', overviewScope === 'all' ? 'true' : 'false');
+    overviewScopeAllBtn.textContent = `All (${allPlayedCount}/${allOverviewItems.length})`;
+  }
   if (overviewScopeFullBtn) {
     overviewScopeFullBtn.classList.toggle('active', overviewScope === 'full');
     overviewScopeFullBtn.setAttribute('aria-selected', overviewScope === 'full' ? 'true' : 'false');
@@ -869,7 +939,10 @@ function renderOverview() {
     overviewScopeMiniBtn.textContent = `Mini (${miniPlayedCount}/${miniOverviewItems.length})`;
   }
 
-  const items = overviewScope === 'mini' ? miniOverviewItems : fullOverviewItems;
+  const items =
+    overviewScope === 'all'
+      ? allOverviewItems
+      : (overviewScope === 'mini' ? miniOverviewItems : fullOverviewItems);
 
   const playedCount = items.filter(it => it.perf.hasPlayed).length;
   const firstPlaceCount = items.filter(it => it.perf.rank === 1).length;

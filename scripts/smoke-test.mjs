@@ -1149,6 +1149,7 @@ runCheck('Overview additive non-empty & not sole #1 filter', () => {
     { id: 'cfg_geo_excluded_unranked_nonempty__p1', category: 'geo', type: 'quiz', isMini: true },
     { id: 'cfg_math_visible_mini__p1', category: 'math', type: 'math', isMini: true },
   ];
+  ovCtx.configs = testConfigs;
 
   // Check isNonEmptyAndNotSoleFirst in both 1min and all modes
   for (const mode of ['1min', 'all']) {
@@ -1193,6 +1194,7 @@ runCheck('Overview additive non-empty & not sole #1 filter', () => {
 
   const sigOff = ovCtx.getOverviewFilterSignature();
   const offScoped = ovCtx.filterOverviewScopedItems(items);
+  assert.equal(offScoped.allItems.length, offScoped.fullItems.length + offScoped.miniItems.length);
   assert.deepEqual(
     Array.from(offScoped.fullItems, (it) => it.cfg.id),
     ['cfg_math_empty', 'cfg_math_sole_one_only', 'cfg_math_sole_first']
@@ -1201,17 +1203,28 @@ runCheck('Overview additive non-empty & not sole #1 filter', () => {
     Array.from(offScoped.miniItems, (it) => it.cfg.id),
     ['cfg_math_visible_mini__p1']
   );
+  assert.deepEqual(
+    Array.from(offScoped.allItems, (it) => it.cfg.id),
+    [
+      'cfg_math_empty',
+      'cfg_math_sole_one_only',
+      'cfg_math_sole_first',
+      'cfg_math_visible_mini__p1',
+    ]
+  );
 
-  // Also ensure a visible Full board where user is #2 gets forced into Mini when enabled
+  // Also ensure a visible Full board where user is #2 stays strictly in Full (and All), never Mini
   ovCtx.leaderboardsMap.cfg_math_visible_full_second = {
     u2: { userId: 'u2', username: 'Other', score: 30, updatedAt: 1 },
     me: { userId: 'me', username: 'Me', score: 15, updatedAt: 2 },
   };
   ovCtx.invalidateRankedLeaderboardCache('cfg_math_visible_full_second', '1min');
-  const itemsWithCrossScope = [
+  const fullSecondCfg = { id: 'cfg_math_visible_full_second', category: 'math', type: 'math' };
+  ovCtx.configs = [...testConfigs, fullSecondCfg];
+  const itemsWithVisibleFullSecond = [
     ...items,
     {
-      cfg: { id: 'cfg_math_visible_full_second', category: 'math', type: 'math' },
+      cfg: fullSecondCfg,
       cat: 'math',
       perf: ovCtx.getUserConfigPerformance('me', 'cfg_math_visible_full_second', '1min'),
     },
@@ -1221,7 +1234,8 @@ runCheck('Overview additive non-empty & not sole #1 filter', () => {
   const sigOn = ovCtx.getOverviewFilterSignature();
   assert.notEqual(sigOn, sigOff, 'Filter signature should change when overviewIncludeNonFirst toggles');
 
-  const onScoped = ovCtx.filterOverviewScopedItems(itemsWithCrossScope);
+  const onScoped = ovCtx.filterOverviewScopedItems(itemsWithVisibleFullSecond);
+  assert.equal(onScoped.allItems.length, onScoped.fullItems.length + onScoped.miniItems.length);
   assert.deepEqual(
     Array.from(onScoped.fullItems, (it) => it.cfg.id),
     [
@@ -1230,19 +1244,38 @@ runCheck('Overview additive non-empty & not sole #1 filter', () => {
       'cfg_math_sole_first',
       'cfg_geo_excluded_second',
       'cfg_geo_excluded_tied_first',
-      'cfg_geo_excluded_unranked_nonempty__p1',
       'cfg_math_visible_full_second',
     ]
   );
   assert.deepEqual(
     Array.from(onScoped.miniItems, (it) => it.cfg.id),
     [
+      'cfg_geo_excluded_unranked_nonempty__p1',
+      'cfg_math_visible_mini__p1',
+    ]
+  );
+  assert.deepEqual(
+    Array.from(onScoped.allItems, (it) => it.cfg.id),
+    [
+      'cfg_math_empty',
+      'cfg_math_sole_one_only',
+      'cfg_math_sole_first',
       'cfg_geo_excluded_second',
       'cfg_geo_excluded_tied_first',
       'cfg_geo_excluded_unranked_nonempty__p1',
       'cfg_math_visible_mini__p1',
       'cfg_math_visible_full_second',
     ]
+  );
+
+  // Verify countNonEmptyNotSoleFirst across 1min and all modes
+  assert.deepEqual(
+    { ...ovCtx.countNonEmptyNotSoleFirst('me', '1min') },
+    { total: 4, full: 3, mini: 1 }
+  );
+  assert.deepEqual(
+    { ...ovCtx.countNonEmptyNotSoleFirst('me', 'all') },
+    { total: 2, full: 1, mini: 1 }
   );
 });
 

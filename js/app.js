@@ -144,7 +144,11 @@ let currentGameSeenKeys = new Set();
 let currentGameRecentKeys = [];
 let reviewSortMode = 'improve'; // 'improve' | 'order' | 'practice'
 let overviewSortMode = 'next'; // 'next' | 'rank' | 'score'
-let overviewScope = localStorage.getItem(STORAGE_KEYS.overviewScope) === 'mini' ? 'mini' : 'full';
+const rawSavedOverviewScope = localStorage.getItem(STORAGE_KEYS.overviewScope);
+let overviewScope =
+  rawSavedOverviewScope === 'all' || rawSavedOverviewScope === 'mini'
+    ? rawSavedOverviewScope
+    : 'full';
 let userPageSortMode = 'rank'; // 'rank' | 'score' | 'next'
 let userPageScope = 'full';
 let userPageMode = activeGameMode;
@@ -270,6 +274,7 @@ const userSortScoreBtn = document.getElementById('user-sort-score-btn');
 const userSortNextBtn = document.getElementById('user-sort-next-btn');
 const userMode1MinBtn = document.getElementById('user-mode-1min-btn');
 const userModeAllBtn = document.getElementById('user-mode-all-btn');
+const userScopeAllBtn = document.getElementById('user-scope-all-btn');
 const userScopeFullBtn = document.getElementById('user-scope-full-btn');
 const userScopeMiniBtn = document.getElementById('user-scope-mini-btn');
 const userFilterToggleBtn = document.getElementById('user-filter-toggle-btn');
@@ -305,6 +310,7 @@ const overviewSummaryBadge = document.getElementById('overview-summary-badge');
 const overviewSortNextBtn = document.getElementById('overview-sort-next-btn');
 const overviewSortRankBtn = document.getElementById('overview-sort-rank-btn');
 const overviewSortScoreBtn = document.getElementById('overview-sort-score-btn');
+const overviewScopeAllBtn = document.getElementById('overview-scope-all-btn');
 const overviewScopeFullBtn = document.getElementById('overview-scope-full-btn');
 const overviewScopeMiniBtn = document.getElementById('overview-scope-mini-btn');
 const overviewFilterToggleBtn = document.getElementById('overview-filter-toggle-btn');
@@ -675,6 +681,13 @@ if (userSortNextBtn) {
   });
 }
 
+if (userScopeAllBtn) {
+  userScopeAllBtn.addEventListener('click', () => {
+    userPageScope = 'all';
+    renderUserPage();
+  });
+}
+
 if (userScopeFullBtn) {
   userScopeFullBtn.addEventListener('click', () => {
     userPageScope = 'full';
@@ -725,6 +738,14 @@ if (overviewToggleBtn) {
 if (overviewFilterToggleBtn) {
   overviewFilterToggleBtn.addEventListener('click', () => {
     isOverviewFiltersOpen = !isOverviewFiltersOpen;
+    renderOverview();
+  });
+}
+
+if (overviewScopeAllBtn) {
+  overviewScopeAllBtn.addEventListener('click', () => {
+    overviewScope = 'all';
+    localStorage.setItem(STORAGE_KEYS.overviewScope, overviewScope);
     renderOverview();
   });
 }
