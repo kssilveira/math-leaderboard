@@ -1085,5 +1085,166 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
   assert.equal(migratedTwice['u1__cfg_geo_flag_country__all'][2].durationMs, 66000);
 });
 
+// 10. Overview additive non-empty & not sole #1 filter
+runCheck('Overview additive non-empty & not sole #1 filter', () => {
+  const ovCtx = {
+    VALID_LANG_FILTERS: ['en', 'pt', 'es', 'fr', 'de'],
+    activeGameMode: '1min',
+    overviewExcludedTags: new Set(['topic:geo']),
+    overviewIncludeNonFirst: false,
+    leaderboardsMap: {
+      cfg_math_sole_one_only: {
+        me: { userId: 'me', username: 'Me', score: 25, updatedAt: 1 },
+      },
+      cfg_math_sole_first: {
+        me: { userId: 'me', username: 'Me', score: 30, updatedAt: 1 },
+        u2: { userId: 'u2', username: 'Other', score: 20, updatedAt: 2 },
+      },
+      cfg_geo_excluded_second: {
+        u2: { userId: 'u2', username: 'Other', score: 30, updatedAt: 1 },
+        me: { userId: 'me', username: 'Me', score: 20, updatedAt: 2 },
+      },
+      cfg_geo_excluded_tied_first: {
+        me: { userId: 'me', username: 'Me', score: 25, updatedAt: 1 },
+        u2: { userId: 'u2', username: 'Other', score: 25, updatedAt: 2 },
+      },
+      cfg_geo_excluded_unranked_nonempty__p1: {
+        u2: { userId: 'u2', username: 'Other', score: 18, updatedAt: 1 },
+      },
+    },
+    timeLeaderboardsMap: {
+      cfg_geo_excluded_tied_first: {
+        me: { userId: 'me', username: 'Me', durationMs: 42000, wrong: 0, updatedAt: 1 },
+        u2: { userId: 'u2', username: 'Other', durationMs: 42000, wrong: 0, updatedAt: 2 },
+      },
+      cfg_math_sole_first: {
+        me: { userId: 'me', username: 'Me', durationMs: 38000, wrong: 0, updatedAt: 1 },
+        u2: { userId: 'u2', username: 'Other', durationMs: 45000, wrong: 0, updatedAt: 2 },
+      },
+      cfg_geo_excluded_unranked_nonempty__p1: {
+        u2: { userId: 'u2', username: 'Other', durationMs: 50000, wrong: 0, updatedAt: 1 },
+      },
+    },
+    getBestLocalSession: () => null,
+    getConfigCategory: (cfg) => cfg.category || 'math',
+    isMiniConfig: (cfg) => Boolean(cfg && (cfg.isMini || /__p\d+$/.test(cfg.id))),
+    saveOverviewIncludeNonFirst: () => {},
+    saveOverviewExcludedFilters: () => {},
+    window: {},
+    globalThis: {},
+  };
+  ovCtx.window = ovCtx;
+  ovCtx.globalThis = ovCtx;
+  vm.createContext(ovCtx);
+  vm.runInContext(readRoot('js/leaderboard.js'), ovCtx, { filename: 'js/leaderboard.js' });
+  vm.runInContext(readRoot('js/overview.js'), ovCtx, { filename: 'js/overview.js' });
+
+  const testConfigs = [
+    { id: 'cfg_math_empty', category: 'math', type: 'math' },
+    { id: 'cfg_math_sole_one_only', category: 'math', type: 'math' },
+    { id: 'cfg_math_sole_first', category: 'math', type: 'math' },
+    { id: 'cfg_geo_excluded_empty', category: 'geo', type: 'quiz' },
+    { id: 'cfg_geo_excluded_second', category: 'geo', type: 'quiz' },
+    { id: 'cfg_geo_excluded_tied_first', category: 'geo', type: 'quiz' },
+    { id: 'cfg_geo_excluded_unranked_nonempty__p1', category: 'geo', type: 'quiz', isMini: true },
+    { id: 'cfg_math_visible_mini__p1', category: 'math', type: 'math', isMini: true },
+  ];
+
+  // Check isNonEmptyAndNotSoleFirst in both 1min and all modes
+  for (const mode of ['1min', 'all']) {
+    assert.equal(
+      ovCtx.isNonEmptyAndNotSoleFirst(ovCtx.getUserConfigPerformance('me', 'cfg_math_empty', mode)),
+      false,
+      `${mode}: empty board should be excluded`
+    );
+    assert.equal(
+      ovCtx.isNonEmptyAndNotSoleFirst(ovCtx.getUserConfigPerformance('me', 'cfg_math_sole_first', mode)),
+      false,
+      `${mode}: multi-player sole #1 should be excluded`
+    );
+    assert.equal(
+      ovCtx.isNonEmptyAndNotSoleFirst(ovCtx.getUserConfigPerformance('me', 'cfg_geo_excluded_tied_first', mode)),
+      true,
+      `${mode}: tied #1 should be included`
+    );
+    assert.equal(
+      ovCtx.isNonEmptyAndNotSoleFirst(ovCtx.getUserConfigPerformance('me', 'cfg_geo_excluded_unranked_nonempty__p1', mode)),
+      true,
+      `${mode}: unranked on non-empty board should be included`
+    );
+  }
+  assert.equal(
+    ovCtx.isNonEmptyAndNotSoleFirst(ovCtx.getUserConfigPerformance('me', 'cfg_math_sole_one_only', '1min')),
+    false,
+    '1min: 1-player sole #1 should be excluded'
+  );
+  assert.equal(
+    ovCtx.isNonEmptyAndNotSoleFirst(ovCtx.getUserConfigPerformance('me', 'cfg_geo_excluded_second', '1min')),
+    true,
+    '1min: ranked #2 should be included'
+  );
+
+  // Build items and verify filterOverviewScopedItems with overviewIncludeNonFirst = false vs true
+  const items = testConfigs.map((cfg) => ({
+    cfg,
+    cat: cfg.category,
+    perf: ovCtx.getUserConfigPerformance('me', cfg.id, '1min'),
+  }));
+
+  const sigOff = ovCtx.getOverviewFilterSignature();
+  const offScoped = ovCtx.filterOverviewScopedItems(items);
+  assert.deepEqual(
+    Array.from(offScoped.fullItems, (it) => it.cfg.id),
+    ['cfg_math_empty', 'cfg_math_sole_one_only', 'cfg_math_sole_first']
+  );
+  assert.deepEqual(
+    Array.from(offScoped.miniItems, (it) => it.cfg.id),
+    ['cfg_math_visible_mini__p1']
+  );
+
+  // Also ensure a visible Full board where user is #2 gets forced into Mini when enabled
+  ovCtx.leaderboardsMap.cfg_math_visible_full_second = {
+    u2: { userId: 'u2', username: 'Other', score: 30, updatedAt: 1 },
+    me: { userId: 'me', username: 'Me', score: 15, updatedAt: 2 },
+  };
+  ovCtx.invalidateRankedLeaderboardCache('cfg_math_visible_full_second', '1min');
+  const itemsWithCrossScope = [
+    ...items,
+    {
+      cfg: { id: 'cfg_math_visible_full_second', category: 'math', type: 'math' },
+      cat: 'math',
+      perf: ovCtx.getUserConfigPerformance('me', 'cfg_math_visible_full_second', '1min'),
+    },
+  ];
+
+  ovCtx.overviewIncludeNonFirst = true;
+  const sigOn = ovCtx.getOverviewFilterSignature();
+  assert.notEqual(sigOn, sigOff, 'Filter signature should change when overviewIncludeNonFirst toggles');
+
+  const onScoped = ovCtx.filterOverviewScopedItems(itemsWithCrossScope);
+  assert.deepEqual(
+    Array.from(onScoped.fullItems, (it) => it.cfg.id),
+    [
+      'cfg_math_empty',
+      'cfg_math_sole_one_only',
+      'cfg_math_sole_first',
+      'cfg_geo_excluded_second',
+      'cfg_geo_excluded_tied_first',
+      'cfg_geo_excluded_unranked_nonempty__p1',
+      'cfg_math_visible_full_second',
+    ]
+  );
+  assert.deepEqual(
+    Array.from(onScoped.miniItems, (it) => it.cfg.id),
+    [
+      'cfg_geo_excluded_second',
+      'cfg_geo_excluded_tied_first',
+      'cfg_geo_excluded_unranked_nonempty__p1',
+      'cfg_math_visible_mini__p1',
+      'cfg_math_visible_full_second',
+    ]
+  );
+});
+
 console.log('');
 console.log(`All ${passedCount} runtime smoke checks passed.`);

@@ -21,6 +21,7 @@ const STORAGE_KEYS = {
   landscapeConfigs: 'math_landscape_configs_v1',
   overviewScope: 'math_overview_scope_v1',
   overviewExcludedFilters: 'math_overview_filters_v1',
+  overviewIncludeNonFirst: 'math_overview_include_non_first_v1',
   studyAutoSpeak: 'math_study_auto_speak_v1',
   activeGameMode: 'math_active_game_mode_v1'
 };
@@ -182,6 +183,13 @@ function saveOverviewExcludedFilters() {
 }
 
 const overviewExcludedTags = loadOverviewExcludedFilters();
+let overviewIncludeNonFirst = localStorage.getItem(STORAGE_KEYS.overviewIncludeNonFirst) === '1';
+
+function saveOverviewIncludeNonFirst() {
+  try {
+    localStorage.setItem(STORAGE_KEYS.overviewIncludeNonFirst, overviewIncludeNonFirst ? '1' : '0');
+  } catch (_) {}
+}
 
 function loadSwitcherExpandedState() {
   let state = {};

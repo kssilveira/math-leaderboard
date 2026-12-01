@@ -477,6 +477,11 @@ html, body {
   opacity: 0.48;
 }
 
+.overview-filter-row-include {
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--border);
+}
+
 .overview-filter-label {
   font-size: 0.68rem;
   font-weight: 700;
