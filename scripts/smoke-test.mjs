@@ -1312,7 +1312,13 @@ await runAsyncCheck('Swiss Cantons configs, flag SVGs, canton maps, overview fil
     assert.ok(/\bviewBox\s*=/i.test(svgStr), `Missing viewBox in ${svgRel}`);
   }
 
-  // Verify all 20 Swiss canton configs exist, have 26 items, 0 mini-parts, and matching OG labels/samples
+  // Verify all 20 Swiss canton configs exist, have 26 items, 4 regional mini-parts, and matching OG labels/samples
+  const expectedChParts = [
+    { label: 'West', len: 6 },
+    { label: 'North & Plateau', len: 7 },
+    { label: 'Central', len: 6 },
+    { label: 'East & South', len: 7 },
+  ];
   for (const [src, dst] of chPairs) {
     const cfgId = `cfg_geo_ch_${src}_${dst}`;
     const cfg = rt.getConfigById(cfgId);
@@ -1320,7 +1326,22 @@ await runAsyncCheck('Swiss Cantons configs, flag SVGs, canton maps, overview fil
     assert.equal(cfg.category, 'geo');
     assert.equal(cfg.geoRegion, 'ch');
     assert.equal(cfg.items.length, 26);
-    assert.equal(rt.getPartsForBaseQuizConfig(cfg).length, 0, `${cfgId} should not have mini-parts`);
+    const parts = rt.getPartsForBaseQuizConfig(cfg);
+    assert.equal(parts.length, 4, `${cfgId} should have 4 regional mini-parts`);
+    const unionIdx = new Set();
+    parts.forEach((p, idx) => {
+      assert.equal(p.label, expectedChParts[idx].label);
+      assert.equal(p.indices.length, expectedChParts[idx].len);
+      p.indices.forEach((i) => unionIdx.add(i));
+      const miniCfg = rt.getConfigById(`${cfgId}_p${idx + 1}`);
+      assert.ok(miniCfg && miniCfg.isMini, `Missing mini-config ${cfgId}_p${idx + 1}`);
+      assert.equal(miniCfg.partLabel, expectedChParts[idx].label);
+      assert.equal(miniCfg.items.length, expectedChParts[idx].len);
+      const dMiniIdx = rt.sampleQuizDistractorIndex(miniCfg, 0);
+      const qMini = rt.buildQuizQuestionFromIndices(miniCfg, 0, dMiniIdx, 0);
+      assert.notEqual(qMini.choices[0], qMini.choices[1], `${miniCfg.id}[0] duplicate choices`);
+    });
+    assert.equal(unionIdx.size, 26, `${cfgId} mini-parts union should cover all 26 cantons`);
     assert.ok(labelsMod.QUIZ_CONFIG_LABELS[cfgId], `Missing QUIZ_CONFIG_LABELS entry for ${cfgId}`);
     assert.ok(common.QUIZ_PREVIEW_SAMPLES[cfgId], `Missing QUIZ_PREVIEW_SAMPLES entry for ${cfgId}`);
 
@@ -1330,6 +1351,11 @@ await runAsyncCheck('Swiss Cantons configs, flag SVGs, canton maps, overview fil
       assert.notEqual(q.choices[0], q.choices[1], `${cfgId}[${qIdx}] duplicate choices`);
     }
   }
+  assert.deepEqual(
+    [1, 2, 3, 4].map((n) => labelsMod.getMiniPartLabel('cfg_geo_ch_flag_canton', n)),
+    ['West', 'North & Plateau', 'Central', 'East & South']
+  );
+  assert.equal(labelsMod.formatConfigId('cfg_geo_ch_flag_canton_p3'), '🇨🇭 · 🚩 Flag → 🏔️ Canton · Central');
 
   // Verify canton map & flag rendering and formatting helpers
   const zhMap = rt.renderGeoMapSvg('chmap:ZH', { variant: 'prompt' });
@@ -1342,7 +1368,7 @@ await runAsyncCheck('Swiss Cantons configs, flag SVGs, canton maps, overview fil
   assert.equal(rt.formatQuizAnswerText('chmap:ZH'), '🗺️ Zürich');
   assert.ok(rt.renderInlineQuizValHtml('chflag:ZH', true).includes('review-slot-flag'));
 
-  // Verify Time Attack deck covers all 26 unique cantons across 60 questions
+  // Verify Time Attack deck covers all 26 unique cantons across 60 questions (and 6 in West mini-part)
   const chFlagCfg = rt.getConfigById('cfg_geo_ch_flag_canton');
   assert.equal(rt.getAllModeTargetCount(chFlagCfg, 60), 60);
   const chDeck = rt.buildAllModeDeck(chFlagCfg, 60);
@@ -1350,6 +1376,13 @@ await runAsyncCheck('Swiss Cantons configs, flag SVGs, canton maps, overview fil
   assert.equal(new Set(chDeck).size, 26);
   for (let i = 1; i < chDeck.length; i++) {
     assert.notEqual(chDeck[i], chDeck[i - 1], 'Cycled Swiss deck should avoid consecutive repeats');
+  }
+  const chWestCfg = rt.getConfigById('cfg_geo_ch_flag_canton_p1');
+  const chWestDeck = rt.buildAllModeDeck(chWestCfg, 60);
+  assert.equal(chWestDeck.length, 60);
+  assert.equal(new Set(chWestDeck).size, 6);
+  for (let i = 1; i < chWestDeck.length; i++) {
+    assert.notEqual(chWestDeck[i], chWestDeck[i - 1], 'Cycled Swiss West deck should avoid consecutive repeats');
   }
 
   // Verify replay encode/decode round-trip for Swiss canton quiz

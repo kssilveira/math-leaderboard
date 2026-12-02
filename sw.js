@@ -1,4 +1,4 @@
-const CACHE_NAME = 'math-leaderboard-v97';
+const CACHE_NAME = 'math-leaderboard-v98';
 const STUDY_DATA_CACHE = 'math-leaderboard-study-data-v1';
 const GEO_FLAGS_CACHE = 'math-leaderboard-geo-flags-v1';
 const APP_SHELL = [

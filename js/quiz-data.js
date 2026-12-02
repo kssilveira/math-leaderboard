@@ -308,7 +308,6 @@ function buildSwissCantonQuizConfigs() {
       label: `🇨🇭 · ${shortLabel}`,
       isFlagPrompt: false,
       isFlagChoice: false,
-      customParts: [],
       items: SWISS_CANTONS.map(row => [src.getValue(row), dst.getValue(row)])
     };
   });
@@ -546,6 +545,31 @@ function getGeoRegionParts() {
   ];
 }
 
+const SWISS_GEO_WEST_SET = new Set(['GE', 'VD', 'VS', 'NE', 'FR', 'JU']);
+const SWISS_GEO_NORTH_SET = new Set(['BE', 'SO', 'BS', 'BL', 'AG', 'ZH', 'SH']);
+const SWISS_GEO_CENTRAL_SET = new Set(['LU', 'UR', 'SZ', 'OW', 'NW', 'ZG']);
+
+function getSwissGeoRegionParts() {
+  const west = [];
+  const north = [];
+  const central = [];
+  const eastSouth = [];
+  if (typeof SWISS_CANTONS !== 'undefined' && Array.isArray(SWISS_CANTONS)) {
+    SWISS_CANTONS.forEach(([code], idx) => {
+      if (SWISS_GEO_WEST_SET.has(code)) west.push(idx);
+      else if (SWISS_GEO_NORTH_SET.has(code)) north.push(idx);
+      else if (SWISS_GEO_CENTRAL_SET.has(code)) central.push(idx);
+      else eastSouth.push(idx);
+    });
+  }
+  return [
+    { label: 'West', indices: west },
+    { label: 'North & Plateau', indices: north },
+    { label: 'Central', indices: central },
+    { label: 'East & South', indices: eastSouth }
+  ];
+}
+
 function getMorseSignalParts() {
   const p1 = [];
   const p2 = [];
@@ -571,7 +595,7 @@ function getPartsForBaseQuizConfig(base) {
     return base.customParts;
   }
   if (base.geoRegion === 'ch' || base.id.startsWith('cfg_geo_ch_')) {
-    return [];
+    return getSwissGeoRegionParts();
   }
   if (base.id.startsWith('cfg_geo_')) {
     return getGeoRegionParts();

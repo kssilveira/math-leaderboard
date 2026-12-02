@@ -93,11 +93,11 @@ The project uses a split-hosting architecture so `localStorage` stays on a singl
 - `js/`:
   - `js/study-meta-bridge.js`: ESM bridge exposing `STUDY_COURSES_META`, `STUDY_LANGUAGE_META`, `STUDY_CEFR_ORDER`, and `resolveStudyConfigIdAlias` from `lib/study-meta.js` onto `window` before `js/quiz-data.js` executes.
   - `js/geo-maps.js`: Lightweight SVG map & flag renderer (`renderGeoMapSvg()`, `renderGeoFlagHtml()`, `renderGeoVisualHtml()`, `preloadSwissCantonFlags()`) using `GEO_MAP_DATA` and `SWISS_CANTON_MAP_DATA`.
-  - `js/quiz-data.js`: Config registry defining `BUILTIN_QUIZ_CONFIGS` with **276** built-in 2-choice quiz base configurations (**1,550** total including mini-parts/sets), plus lazy-loading & hydration (`ensureStudyConfigLoaded()`) for Study courses:
+  - `js/quiz-data.js`: Config registry defining `BUILTIN_QUIZ_CONFIGS` with **276** built-in 2-choice quiz base configurations (**1,630** total including mini-parts/sets), plus lazy-loading & hydration (`ensureStudyConfigLoaded()`) for Study courses:
     - **🌍 Geography (`32` configs — `12` World UN Member States + `20` Switzerland Cantons)**:
-      - **World (`12` configs — 193 UN Member States)**:
+      - **World (`12` configs — 193 UN Member States, 4 continent sets)**:
         - `cfg_geo_flag_country` (`Flag → Country`), `cfg_geo_country_flag` (`Country → Flag`), `cfg_geo_country_capital` (`Country → Capital`), `cfg_geo_capital_country` (`Capital → Country`), `cfg_geo_flag_capital` (`Flag → Capital`), `cfg_geo_capital_flag` (`Capital → Flag`), `cfg_geo_map_country` (`Map → Country`), `cfg_geo_country_map` (`Country → Map`), `cfg_geo_map_flag` (`Map → Flag`), `cfg_geo_flag_map` (`Flag → Map`), `cfg_geo_map_capital` (`Map → Capital`), `cfg_geo_capital_map` (`Capital → Map`)
-      - **Switzerland (`20` configs — 26 Cantons, all directed pairs across `flag`, `canton`, `code`, `capital`, `map`)**:
+      - **Switzerland (`20` configs — 26 Cantons across 4 regional sets: `West`, `North & Plateau`, `Central`, `East & South`, all directed pairs across `flag`, `canton`, `code`, `capital`, `map`)**:
         - `cfg_geo_ch_{src}_{dst}` (`chflag:` SVG flag tokens, local canton names, 2-letter codes, capitals, and `chmap:` SVG map tokens)
     - **💬 Language & Wordplay (`50` configs across `en`, `pt`, `es`, `fr`, `de`)**:
       - `cfg_lang_{src}_{dst}` (all 20 directed translation pairs across `en`, `pt`, `es`, `fr`, `de`, 1,000 most common words each)
