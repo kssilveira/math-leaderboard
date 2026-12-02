@@ -260,11 +260,66 @@ function buildStudyQuizConfigs() {
   return getStudyCoursesMetaList().flatMap(buildStudyStubConfigsFromCourseMeta);
 }
 
+const SWISS_CANTON_FACETS = {
+  flag: { label: '🚩 Flag', getValue: ([code]) => `chflag:${code}` },
+  canton: { label: '🏔️ Canton', getValue: ([, name]) => name },
+  code: { label: '🏷️ Code', getValue: ([code]) => code },
+  capital: { label: '🏛️ Capital', getValue: ([, , capital]) => capital },
+  map: { label: '🗺️ Map', getValue: ([code]) => `chmap:${code}` }
+};
+
+const SWISS_CANTON_PAIR_ORDER = [
+  ['flag', 'canton'],
+  ['canton', 'flag'],
+  ['map', 'canton'],
+  ['canton', 'map'],
+  ['code', 'canton'],
+  ['canton', 'code'],
+  ['canton', 'capital'],
+  ['capital', 'canton'],
+  ['map', 'flag'],
+  ['flag', 'map'],
+  ['flag', 'code'],
+  ['code', 'flag'],
+  ['flag', 'capital'],
+  ['capital', 'flag'],
+  ['map', 'code'],
+  ['code', 'map'],
+  ['map', 'capital'],
+  ['capital', 'map'],
+  ['code', 'capital'],
+  ['capital', 'code']
+];
+
+function buildSwissCantonQuizConfigs() {
+  if (typeof SWISS_CANTONS === 'undefined' || !Array.isArray(SWISS_CANTONS)) {
+    return [];
+  }
+  return SWISS_CANTON_PAIR_ORDER.map(([srcKey, dstKey]) => {
+    const src = SWISS_CANTON_FACETS[srcKey];
+    const dst = SWISS_CANTON_FACETS[dstKey];
+    const shortLabel = `${src.label} → ${dst.label}`;
+    return {
+      id: `cfg_geo_ch_${srcKey}_${dstKey}`,
+      category: 'geo',
+      geoRegion: 'ch',
+      type: 'quiz',
+      shortLabel,
+      label: `🇨🇭 · ${shortLabel}`,
+      isFlagPrompt: false,
+      isFlagChoice: false,
+      customParts: [],
+      items: SWISS_CANTONS.map(row => [src.getValue(row), dst.getValue(row)])
+    };
+  });
+}
+
 const BASE_QUIZ_CONFIGS = [
-  // Geography (12 configs across 193 UN member states: Country, Flag, Capital, Map)
+  // Geography — World (12 configs across 193 UN member states: Country, Flag, Capital, Map)
   {
     id: 'cfg_geo_flag_country',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🚩 Flag → 🌐 Country',
     isFlagPrompt: true,
@@ -274,6 +329,7 @@ const BASE_QUIZ_CONFIGS = [
   {
     id: 'cfg_geo_country_flag',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🌐 Country → 🚩 Flag',
     isFlagPrompt: false,
@@ -283,6 +339,7 @@ const BASE_QUIZ_CONFIGS = [
   {
     id: 'cfg_geo_country_capital',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🌐 Country → 🏛️ Capital',
     isFlagPrompt: false,
@@ -292,6 +349,7 @@ const BASE_QUIZ_CONFIGS = [
   {
     id: 'cfg_geo_capital_country',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🏛️ Capital → 🌐 Country',
     isFlagPrompt: false,
@@ -301,6 +359,7 @@ const BASE_QUIZ_CONFIGS = [
   {
     id: 'cfg_geo_flag_capital',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🚩 Flag → 🏛️ Capital',
     isFlagPrompt: true,
@@ -310,6 +369,7 @@ const BASE_QUIZ_CONFIGS = [
   {
     id: 'cfg_geo_capital_flag',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🏛️ Capital → 🚩 Flag',
     isFlagPrompt: false,
@@ -319,6 +379,7 @@ const BASE_QUIZ_CONFIGS = [
   {
     id: 'cfg_geo_map_country',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🗺️ Map → 🌐 Country',
     isFlagPrompt: false,
@@ -328,6 +389,7 @@ const BASE_QUIZ_CONFIGS = [
   {
     id: 'cfg_geo_country_map',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🌐 Country → 🗺️ Map',
     isFlagPrompt: false,
@@ -337,6 +399,7 @@ const BASE_QUIZ_CONFIGS = [
   {
     id: 'cfg_geo_map_flag',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🗺️ Map → 🚩 Flag',
     isFlagPrompt: false,
@@ -346,6 +409,7 @@ const BASE_QUIZ_CONFIGS = [
   {
     id: 'cfg_geo_flag_map',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🚩 Flag → 🗺️ Map',
     isFlagPrompt: true,
@@ -355,6 +419,7 @@ const BASE_QUIZ_CONFIGS = [
   {
     id: 'cfg_geo_map_capital',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🗺️ Map → 🏛️ Capital',
     isFlagPrompt: false,
@@ -364,12 +429,16 @@ const BASE_QUIZ_CONFIGS = [
   {
     id: 'cfg_geo_capital_map',
     category: 'geo',
+    geoRegion: 'world',
     type: 'quiz',
     label: '🏛️ Capital → 🗺️ Map',
     isFlagPrompt: false,
     isFlagChoice: false,
     items: UN_MEMBER_STATES.map(([country, , capital]) => [capital, 'map:' + country])
   },
+
+  // Geography — Switzerland (20 configs across 26 cantons: Flag, Canton, Code, Capital, Map)
+  ...buildSwissCantonQuizConfigs(),
 
   // Language (50 configs: 20 Translations, 10 Emoji↔Lang, 5 Synonym, 5 Antonym, 10 Idiom↔Meaning)
   ...buildLanguageQuizConfigs(),
@@ -501,6 +570,9 @@ function getPartsForBaseQuizConfig(base) {
   if (Array.isArray(base.customParts) && base.customParts.length > 0) {
     return base.customParts;
   }
+  if (base.geoRegion === 'ch' || base.id.startsWith('cfg_geo_ch_')) {
+    return [];
+  }
   if (base.id.startsWith('cfg_geo_')) {
     return getGeoRegionParts();
   }
@@ -552,6 +624,7 @@ function buildSplitQuizConfigs(baseConfigs) {
         partLabel: part.label,
         isMini: true,
         category: base.category,
+        ...(base.geoRegion ? { geoRegion: base.geoRegion } : {}),
         ...(base.langs ? { langs: base.langs } : {}),
         ...(base.studyLearn ? { studyLearn: base.studyLearn } : {}),
         ...(base.studyWith ? { studyWith: base.studyWith } : {}),

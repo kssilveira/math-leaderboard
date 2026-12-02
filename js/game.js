@@ -304,9 +304,12 @@ function renderQuestion() {
   if (isQuiz) {
     const promptVal = String(currentQuestion.prompt || '');
     const promptIsMap = isMapVal(promptVal);
+    const promptIsVisualFlag = isFlagTokenVal(promptVal);
+    const promptIsVisual = promptIsMap || promptIsVisualFlag;
     const showPracticeReveal = Boolean(isPracticeMode && isWrong && !isReplaying);
     if (equationCard) {
       equationCard.classList.toggle('has-map-prompt', promptIsMap);
+      equationCard.classList.toggle('has-visual-flag-prompt', promptIsVisualFlag);
       equationCard.classList.toggle('is-replay-card', Boolean(isReplaying));
       equationCard.classList.toggle('is-practice-paused', Boolean(showPracticeReveal && isPracticeWrongPaused));
     }
@@ -332,13 +335,16 @@ function renderQuestion() {
       quizPracticeHint.classList.toggle('hidden', !(showPracticeReveal && isPracticeWrongPaused));
     }
     if (quizPromptText) {
-      const isFlagPrompt = !promptIsMap && Boolean(activeCfg && activeCfg.isFlagPrompt);
+      const isFlagPrompt = !promptIsVisual && Boolean(activeCfg && activeCfg.isFlagPrompt);
       quizPromptText.classList.toggle('is-flag', isFlagPrompt);
       quizPromptText.classList.toggle('is-map', promptIsMap);
-      quizPromptText.classList.toggle('is-sentence', !promptIsMap && !isFlagPrompt && promptVal.length > 26);
-      quizPromptText.classList.toggle('is-very-long', !promptIsMap && !isFlagPrompt && promptVal.length > 42);
+      quizPromptText.classList.toggle('is-visual-flag', promptIsVisualFlag);
+      quizPromptText.classList.toggle('is-sentence', !promptIsVisual && !isFlagPrompt && promptVal.length > 26);
+      quizPromptText.classList.toggle('is-very-long', !promptIsVisual && !isFlagPrompt && promptVal.length > 42);
       if (promptIsMap) {
         quizPromptText.innerHTML = renderGeoMapSvg(promptVal, { variant: 'prompt' });
+      } else if (promptIsVisualFlag) {
+        quizPromptText.innerHTML = renderGeoFlagHtml(promptVal, { variant: 'prompt' });
       } else if (promptVal.includes('___')) {
         quizPromptText.innerHTML = renderQuizPromptTextHtml(promptVal);
       } else {
@@ -348,19 +354,24 @@ function renderQuestion() {
     if (quizChoice0Btn && quizChoice1Btn) {
       const choices = currentQuestion.choices || ['', ''];
       const isFlagChoice = Boolean(activeCfg && activeCfg.isFlagChoice);
-      const anyMapChoice = choices.some(c => isMapVal(String(c ?? '')));
+      const anyVisualChoice = choices.some(c => isVisualVal(String(c ?? '')));
       const maxChoiceLen = choices.reduce((max, c) => Math.max(max, String(c ?? '').length), 0);
       if (quizChoicesEl) {
-        quizChoicesEl.classList.toggle('is-stacked', !isFlagChoice && !anyMapChoice && maxChoiceLen > 24);
+        quizChoicesEl.classList.toggle('is-stacked', !isFlagChoice && !anyVisualChoice && maxChoiceLen > 24);
       }
       [quizChoice0Btn, quizChoice1Btn].forEach((btn, idx) => {
         const cText = String(choices[idx] ?? '');
         const choiceIsMap = isMapVal(cText);
-        btn.classList.toggle('is-flag', !choiceIsMap && isFlagChoice);
+        const choiceIsVisualFlag = isFlagTokenVal(cText);
+        const choiceIsVisual = choiceIsMap || choiceIsVisualFlag;
+        btn.classList.toggle('is-flag', !choiceIsVisual && isFlagChoice);
         btn.classList.toggle('is-map', choiceIsMap);
-        btn.classList.toggle('is-long', !choiceIsMap && !isFlagChoice && cText.length > 22);
+        btn.classList.toggle('is-visual-flag', choiceIsVisualFlag);
+        btn.classList.toggle('is-long', !choiceIsVisual && !isFlagChoice && cText.length > 22);
         if (choiceIsMap) {
           btn.innerHTML = renderGeoMapSvg(cText, { variant: 'choice' });
+        } else if (choiceIsVisualFlag) {
+          btn.innerHTML = renderGeoFlagHtml(cText, { variant: 'choice' });
         } else {
           btn.textContent = cText;
         }
@@ -481,12 +492,16 @@ function renderOpponentQuestion(oppName, oppStats) {
       const slotClass =
         'race-opp-slot' +
         (oppStats.activeTyped === '' ? ' empty' : oppStats.activeWrong ? ' wrong' : ' right');
-      const promptHtml = isMapVal(q.prompt)
-        ? `<span class="race-opp-mini-map">${renderGeoMapSvg(q.prompt, { variant: 'mini' })}</span>`
-        : escapeHtml(q.prompt);
+      const promptHtml = isFlagTokenVal(q.prompt)
+        ? `<span class="race-opp-mini-flag">${renderGeoVisualHtml(q.prompt, { variant: 'mini' })}</span>`
+        : isMapVal(q.prompt)
+          ? `<span class="race-opp-mini-map">${renderGeoMapSvg(q.prompt, { variant: 'mini' })}</span>`
+          : escapeHtml(q.prompt);
       let ansHtml;
       if (oppStats.activeTyped === '') {
         ansHtml = '?';
+      } else if (isFlagTokenVal(oppStats.activeTyped)) {
+        ansHtml = `<span class="race-opp-mini-flag">${renderGeoVisualHtml(oppStats.activeTyped, { variant: 'mini' })}</span>`;
       } else if (isMapVal(oppStats.activeTyped)) {
         ansHtml = `<span class="race-opp-mini-map">${renderGeoMapSvg(oppStats.activeTyped, { variant: 'mini' })}</span>`;
       } else {
@@ -1096,6 +1111,9 @@ async function startGame(practice = false, raceTargetSession = null) {
   }
 
   const activeCfg = getActiveConfig();
+  if (activeCfg && activeCfg.geoRegion === 'ch' && typeof preloadSwissCantonFlags === 'function') {
+    preloadSwissCantonFlags();
+  }
   if (activeCfg && activeCfg.isLazyStudy && !activeCfg.studyDataLoaded && typeof ensureStudyConfigLoaded === "function") {
     isLoadingStudyPack = true;
     const prevPlayText = playBtn ? playBtn.textContent : "";

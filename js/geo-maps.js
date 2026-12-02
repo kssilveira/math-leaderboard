@@ -1,15 +1,61 @@
-// Country context SVG map renderer (topology loaded from data/geo-map-data.js)
+// Country & Swiss canton SVG map/flag renderer (topology loaded from data/geo-map-data.js & data/swiss-geo-data.js)
 const GEO_MAP_PREFIX = 'map:';
+const CH_MAP_PREFIX = 'chmap:';
+const CH_FLAG_PREFIX = 'chflag:';
 let decodedGeoPolys = null;
+let swissCantonNameByCode = null;
+let swissFlagsPreloaded = false;
 const geoSvgCache = new Map();
 
+function getSwissCantonName(code) {
+  if (!swissCantonNameByCode) {
+    swissCantonNameByCode = new Map();
+    if (typeof SWISS_CANTONS !== 'undefined' && Array.isArray(SWISS_CANTONS)) {
+      SWISS_CANTONS.forEach(([c, name]) => {
+        swissCantonNameByCode.set(c, name);
+      });
+    }
+  }
+  return swissCantonNameByCode.get(code) || String(code || '');
+}
+
+function isSwissCantonMapToken(val) {
+  return typeof val === 'string' && val.startsWith(CH_MAP_PREFIX);
+}
+
 function isGeoMapToken(val) {
-  return typeof val === 'string' && val.startsWith(GEO_MAP_PREFIX);
+  return typeof val === 'string' && (val.startsWith(GEO_MAP_PREFIX) || val.startsWith(CH_MAP_PREFIX));
+}
+
+function isGeoFlagToken(val) {
+  return typeof val === 'string' && val.startsWith(CH_FLAG_PREFIX);
+}
+
+function isGeoVisualToken(val) {
+  return isGeoMapToken(val) || isGeoFlagToken(val);
 }
 
 function getGeoMapCountryName(val) {
   if (typeof val !== 'string') return '';
+  if (val.startsWith(CH_MAP_PREFIX)) return getSwissCantonName(val.slice(CH_MAP_PREFIX.length));
   return val.startsWith(GEO_MAP_PREFIX) ? val.slice(GEO_MAP_PREFIX.length) : val;
+}
+
+function getGeoFlagCode(val) {
+  if (typeof val !== 'string') return '';
+  return val.startsWith(CH_FLAG_PREFIX) ? val.slice(CH_FLAG_PREFIX.length) : val;
+}
+
+function getGeoFlagLabel(val) {
+  return getSwissCantonName(getGeoFlagCode(val));
+}
+
+function escapeGeoAttr(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function ensureGeoPolysDecoded() {
@@ -91,7 +137,64 @@ function clipRingToBox(pts, minX, minY, maxX, maxY) {
   return res;
 }
 
+function renderSwissCantonMapSvg(codeOrToken, options = {}) {
+  const code = isSwissCantonMapToken(codeOrToken)
+    ? String(codeOrToken).slice(CH_MAP_PREFIX.length)
+    : String(codeOrToken || '');
+  const variant = options.variant || 'prompt';
+  const cacheKey = `chmap:${code}__${variant}`;
+  if (geoSvgCache.has(cacheKey)) {
+    return geoSvgCache.get(cacheKey);
+  }
+
+  const data = typeof SWISS_CANTON_MAP_DATA !== 'undefined' ? SWISS_CANTON_MAP_DATA : null;
+  const W = (data && data.w) || 260;
+  const H = (data && data.h) || 168;
+  const cantonsObj = (data && data.c) || {};
+  const targetPath = cantonsObj[code] || '';
+  if (!data || !targetPath) {
+    return `<svg class="geo-map-svg geo-map-${variant}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Swiss canton map"><rect width="${W}" height="${H}" class="geo-map-ch-bg"/></svg>`;
+  }
+
+  let neighborPath = '';
+  const codes = Object.keys(cantonsObj);
+  for (let i = 0; i < codes.length; i++) {
+    if (codes[i] !== code) neighborPath += cantonsObj[codes[i]];
+  }
+
+  let pinMarkup = '';
+  const pEntry = data.p && data.p[code];
+  if (Array.isArray(pEntry) && pEntry.length >= 3) {
+    const [cx, cy, spanPx] = pEntry;
+    const minRingTrigger = variant === 'mini' ? 24 : variant === 'choice' ? 22 : 20;
+    const minDotTrigger = variant === 'mini' ? 12 : 9;
+    const ringR = variant === 'mini' ? 18 : variant === 'choice' ? 13 : 11;
+    const dotR = variant === 'mini' ? 5.5 : 3.2;
+    if (spanPx < minRingTrigger) {
+      pinMarkup += `<circle cx="${cx}" cy="${cy}" r="${ringR}" class="geo-map-pin-ring"/>`;
+      if (spanPx < minDotTrigger) {
+        pinMarkup += `<circle cx="${cx}" cy="${cy}" r="${dotR}" class="geo-map-pin-dot"/>`;
+      }
+    }
+  }
+
+  const svg =
+    `<svg class="geo-map-svg geo-map-${variant}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Swiss canton map">` +
+    `<rect width="${W}" height="${H}" class="geo-map-ch-bg"/>` +
+    (neighborPath ? `<path d="${neighborPath}" fill-rule="evenodd" class="geo-map-neighbor"/>` : '') +
+    `<path d="${targetPath}" fill-rule="evenodd" class="geo-map-target"/>` +
+    (data.l ? `<path d="${data.l}" fill-rule="evenodd" class="geo-map-lake"/>` : '') +
+    pinMarkup +
+    `</svg>`;
+
+  geoSvgCache.set(cacheKey, svg);
+  return svg;
+}
+
 function renderGeoMapSvg(countryOrToken, options = {}) {
+  if (isSwissCantonMapToken(countryOrToken)) {
+    return renderSwissCantonMapSvg(countryOrToken, options);
+  }
   const country = getGeoMapCountryName(countryOrToken);
   const variant = options.variant || 'prompt';
   const cacheKey = `${country}__${variant}`;
@@ -219,4 +322,30 @@ function renderGeoMapSvg(countryOrToken, options = {}) {
 
   geoSvgCache.set(cacheKey, svg);
   return svg;
+}
+
+function renderGeoFlagHtml(codeOrToken, options = {}) {
+  const code = getGeoFlagCode(codeOrToken);
+  const variant = options.variant || 'prompt';
+  const label = escapeGeoAttr(getSwissCantonName(code));
+  return `<img class="geo-flag-img geo-flag-${variant}" src="assets/flags/ch/${encodeURIComponent(code)}.svg" alt="${label} flag" decoding="async" draggable="false">`;
+}
+
+function renderGeoVisualHtml(val, options = {}) {
+  if (isGeoFlagToken(val)) {
+    return renderGeoFlagHtml(val, options);
+  }
+  return renderGeoMapSvg(val, options);
+}
+
+function preloadSwissCantonFlags() {
+  if (swissFlagsPreloaded) return;
+  if (typeof Image === 'undefined' || typeof SWISS_CANTONS === 'undefined' || !Array.isArray(SWISS_CANTONS)) {
+    return;
+  }
+  swissFlagsPreloaded = true;
+  SWISS_CANTONS.forEach(([code]) => {
+    const img = new Image();
+    img.src = `assets/flags/ch/${encodeURIComponent(code)}.svg`;
+  });
 }

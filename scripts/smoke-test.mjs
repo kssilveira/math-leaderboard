@@ -193,7 +193,7 @@ rt.window = rt;
 rt.globalThis = rt;
 vm.createContext(rt);
 
-for (const rel of ['data/quiz-datasets.js', 'js/quiz-data.js', 'js/quiz-engine.js', 'js/audio-speech.js', 'js/replay.js']) {
+for (const rel of ['data/geo-map-data.js', 'data/swiss-geo-data.js', 'data/quiz-datasets.js', 'js/geo-maps.js', 'js/quiz-data.js', 'js/quiz-engine.js', 'js/audio-speech.js', 'js/replay.js']) {
   vm.runInContext(readRoot(rel), rt, { filename: rel });
 }
 
@@ -1277,6 +1277,132 @@ runCheck('Overview additive non-empty & not sole #1 filter', () => {
     { ...ovCtx.countNonEmptyNotSoleFirst('me', 'all') },
     { total: 2, full: 1, mini: 1 }
   );
+});
+
+// 14. Swiss Cantons configs, flag SVGs, canton maps, overview filters & OG cards
+await runAsyncCheck('Swiss Cantons configs, flag SVGs, canton maps, overview filters & OG cards', async () => {
+  const [common, boardCard, labelsMod] = await Promise.all([
+    import('../lib/og/common.js'),
+    import('../lib/og/leaderboard-card.js'),
+    import('../lib/config-labels.js'),
+  ]);
+
+  const chPairs = [
+    ['flag', 'canton'], ['canton', 'flag'],
+    ['map', 'canton'], ['canton', 'map'],
+    ['code', 'canton'], ['canton', 'code'],
+    ['canton', 'capital'], ['capital', 'canton'],
+    ['map', 'flag'], ['flag', 'map'],
+    ['flag', 'code'], ['code', 'flag'],
+    ['flag', 'capital'], ['capital', 'flag'],
+    ['map', 'code'], ['code', 'map'],
+    ['map', 'capital'], ['capital', 'map'],
+    ['code', 'capital'], ['capital', 'code'],
+  ];
+
+  // Verify all 26 SVG flag files exist with <svg and viewBox=
+  const cantonsList = vm.runInContext('SWISS_CANTONS', rt);
+  assert.equal(cantonsList.length, 26);
+  for (const [code] of cantonsList) {
+    const svgRel = `assets/flags/ch/${code}.svg`;
+    const fullSvgPath = path.join(ROOT_DIR, svgRel);
+    assert.ok(fs.existsSync(fullSvgPath), `Missing canton flag SVG: ${svgRel}`);
+    const svgStr = fs.readFileSync(fullSvgPath, 'utf8');
+    assert.ok(svgStr.toLowerCase().includes('<svg'), `Invalid SVG content in ${svgRel}`);
+    assert.ok(/\bviewBox\s*=/i.test(svgStr), `Missing viewBox in ${svgRel}`);
+  }
+
+  // Verify all 20 Swiss canton configs exist, have 26 items, 0 mini-parts, and matching OG labels/samples
+  for (const [src, dst] of chPairs) {
+    const cfgId = `cfg_geo_ch_${src}_${dst}`;
+    const cfg = rt.getConfigById(cfgId);
+    assert.ok(cfg, `Missing Swiss canton config: ${cfgId}`);
+    assert.equal(cfg.category, 'geo');
+    assert.equal(cfg.geoRegion, 'ch');
+    assert.equal(cfg.items.length, 26);
+    assert.equal(rt.getPartsForBaseQuizConfig(cfg).length, 0, `${cfgId} should not have mini-parts`);
+    assert.ok(labelsMod.QUIZ_CONFIG_LABELS[cfgId], `Missing QUIZ_CONFIG_LABELS entry for ${cfgId}`);
+    assert.ok(common.QUIZ_PREVIEW_SAMPLES[cfgId], `Missing QUIZ_PREVIEW_SAMPLES entry for ${cfgId}`);
+
+    for (let qIdx = 0; qIdx < cfg.items.length; qIdx++) {
+      const dIdx = rt.sampleQuizDistractorIndex(cfg, qIdx);
+      const q = rt.buildQuizQuestionFromIndices(cfg, qIdx, dIdx, qIdx % 2);
+      assert.notEqual(q.choices[0], q.choices[1], `${cfgId}[${qIdx}] duplicate choices`);
+    }
+  }
+
+  // Verify canton map & flag rendering and formatting helpers
+  const zhMap = rt.renderGeoMapSvg('chmap:ZH', { variant: 'prompt' });
+  assert.ok(zhMap.includes('geo-map-target') && zhMap.includes('geo-map-lake'));
+  const bsMap = rt.renderGeoMapSvg('chmap:BS', { variant: 'prompt' });
+  assert.ok(bsMap.includes('geo-map-pin-ring'), 'Small canton BS should include highlight pin ring');
+  const zhFlag = rt.renderGeoFlagHtml('chflag:ZH', { variant: 'choice' });
+  assert.ok(zhFlag.includes('assets/flags/ch/ZH.svg') && zhFlag.includes('Zürich flag'));
+  assert.equal(rt.formatQuizAnswerText('chflag:ZH'), '🚩 Zürich');
+  assert.equal(rt.formatQuizAnswerText('chmap:ZH'), '🗺️ Zürich');
+  assert.ok(rt.renderInlineQuizValHtml('chflag:ZH', true).includes('review-slot-flag'));
+
+  // Verify Time Attack deck covers all 26 unique cantons across 60 questions
+  const chFlagCfg = rt.getConfigById('cfg_geo_ch_flag_canton');
+  assert.equal(rt.getAllModeTargetCount(chFlagCfg, 60), 60);
+  const chDeck = rt.buildAllModeDeck(chFlagCfg, 60);
+  assert.equal(chDeck.length, 60);
+  assert.equal(new Set(chDeck).size, 26);
+  for (let i = 1; i < chDeck.length; i++) {
+    assert.notEqual(chDeck[i], chDeck[i - 1], 'Cycled Swiss deck should avoid consecutive repeats');
+  }
+
+  // Verify replay encode/decode round-trip for Swiss canton quiz
+  const chQ0 = rt.buildQuizQuestionFromIndices(chFlagCfg, 0, 1, 0);
+  const chReplayParam = rt.encodeReplayParam({
+    username: 'Helvetia',
+    configId: 'cfg_geo_ch_flag_canton',
+    score: 1,
+    right: 1,
+    wrong: 0,
+    durationMs: 5000,
+    questions: [{ ...chQ0, expected: chQ0.answer, answers: [chQ0.answer], wrongAnswers: [], right: 1, wrong: 0, durationMs: 900 }],
+  });
+  const chReplayDecoded = await rt.decodeReplayParam(chReplayParam);
+  assert.equal(chReplayDecoded.configId, 'cfg_geo_ch_flag_canton');
+  assert.equal(chReplayDecoded.questions[0].prompt, 'chflag:ZH');
+  assert.equal(chReplayDecoded.questions[0].expected, 'Zürich');
+
+  // Verify overview filters handle geo_region:* and geo:canton / geo:code
+  const chOvConfigs = [
+    { id: 'cfg_geo_flag_country', category: 'geo', geoRegion: 'world', type: 'quiz' },
+    { id: 'cfg_geo_ch_flag_canton', category: 'geo', geoRegion: 'ch', type: 'quiz' },
+    { id: 'cfg_geo_ch_code_capital', category: 'geo', geoRegion: 'ch', type: 'quiz' },
+  ];
+  const chExcluded = new Set(['geo_region:world']);
+  const chOvCtx = {
+    STUDY_LANGUAGE_META,
+    STUDY_CEFR_ORDER,
+    VALID_LANG_FILTERS: ['en', 'pt', 'es', 'fr', 'de'],
+    configs: chOvConfigs,
+    overviewExcludedTags: chExcluded,
+    activeLearnLang: 'de',
+    activeWithLang: 'en',
+    getConfigCategory: (cfg) => cfg.category || 'math',
+    getStudyLangDisplay: (code) => code.toUpperCase(),
+    saveOverviewExcludedFilters: () => {},
+  };
+  chOvCtx.window = chOvCtx;
+  chOvCtx.globalThis = chOvCtx;
+  vm.createContext(chOvCtx);
+  vm.runInContext(readRoot('js/overview.js'), chOvCtx, { filename: 'js/overview.js' });
+  const chGroups = chOvCtx.getOverviewFilterGroups();
+  assert.ok(chGroups.some((g) => g.label === 'Region' && g.options.some((o) => o.tag === 'geo_region:ch')));
+  assert.equal(chOvCtx.isOverviewConfigVisible(chOvConfigs[0]), false);
+  assert.equal(chOvCtx.isOverviewConfigVisible(chOvConfigs[1]), true);
+  chExcluded.add('geo:code');
+  assert.equal(chOvCtx.isOverviewConfigVisible(chOvConfigs[2]), false);
+  assert.equal(chOvCtx.isOverviewConfigVisible(chOvConfigs[1]), true);
+
+  // Verify OG leaderboard cards render VDOM cleanly for Swiss canton configs
+  assert.equal(boardCard.renderLeaderboardCard([{ rank: 1, username: 'Helvetia', score: 40 }], 'cfg_geo_ch_flag_canton').type, 'div');
+  assert.equal(boardCard.renderLeaderboardCard([{ rank: 1, username: 'Helvetia', score: 40 }], 'cfg_geo_ch_canton_flag').type, 'div');
+  assert.equal(boardCard.renderLeaderboardCard([{ rank: 1, username: 'Helvetia', score: 40 }], 'cfg_geo_ch_map_canton').type, 'div');
 });
 
 console.log('');

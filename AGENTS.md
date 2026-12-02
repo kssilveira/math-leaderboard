@@ -15,7 +15,7 @@ The project uses a split-hosting architecture so `localStorage` stays on a singl
 
 1. **Canonical Web App & PWA (GitHub Pages)**:
    - URL: `https://kssilveira.github.io/math-leaderboard/`
-   - Hosts the static PWA (`index.html`, `privacy.html`, `style.css`, `assets/icons/*`, `data/geo-map-data.js`, `data/quiz-datasets.js`, `data/study-article-helper.js`, `data/study-{de,pt,es,fr}-helpers.js`, `data/study-de-a1-*.js`, `data/study-de-a2-*.js`, `data/study-en-a1-*.js`, `data/study-en-a2-*.js`, `data/study-pt-a1-*.js`, `data/study-pt-a2-*.js`, `data/study-es-a1-*.js`, `data/study-es-a2-*.js`, `data/study-fr-a1-*.js`, `data/study-fr-a2-*.js`, `lib/study-meta.js`, `js/study-meta-bridge.js`, `js/geo-maps.js`, `js/quiz-data.js`, `js/quiz-engine.js`, `js/audio-speech.js`, `js/storage.js`, `js/leaderboard.js`, `js/firebase.js`, `js/review.js`, `js/overview.js`, `js/replay.js`, `js/game.js`, `js/pwa-ui.js`, `js/users.js`, `js/configs.js`, `js/app.js`, `sw.js`, `manifest.json`).
+   - Hosts the static PWA (`index.html`, `privacy.html`, `style.css`, `assets/icons/*`, `assets/flags/ch/*.svg`, `data/geo-map-data.js`, `data/swiss-geo-data.js`, `data/quiz-datasets.js`, `data/study-article-helper.js`, `data/study-{de,pt,es,fr}-helpers.js`, `data/study-de-a1-*.js`, `data/study-de-a2-*.js`, `data/study-en-a1-*.js`, `data/study-en-a2-*.js`, `data/study-pt-a1-*.js`, `data/study-pt-a2-*.js`, `data/study-es-a1-*.js`, `data/study-es-a2-*.js`, `data/study-fr-a1-*.js`, `data/study-fr-a2-*.js`, `lib/study-meta.js`, `js/study-meta-bridge.js`, `js/geo-maps.js`, `js/quiz-data.js`, `js/quiz-engine.js`, `js/audio-speech.js`, `js/storage.js`, `js/leaderboard.js`, `js/firebase.js`, `js/review.js`, `js/overview.js`, `js/replay.js`, `js/game.js`, `js/pwa-ui.js`, `js/users.js`, `js/configs.js`, `js/app.js`, `sw.js`, `manifest.json`).
    - All gameplay, user profiles, and `localStorage` state live on this origin.
 2. **Dynamic Open Graph & Share Proxy (Vercel Edge)**:
    - URL: `https://math-leaderboard.vercel.app/`
@@ -36,16 +36,18 @@ The project uses a split-hosting architecture so `localStorage` stays on a singl
 ## 2. Repository Structure
 
 - `index.html`: Single-page app markup containing three main views:
-  - `#home-view`: User switcher, Mode switcher (`#mode-switcher-row` / `#mode-list`: `⏱️ 1-Min`, `🏁 60 Qs`), Topic switcher (`🔢 Math`, `🌍 Geo`, `💬 Lang`, `🎓 Study`, `🧩 Other`), shared Language filters (`#learn-lang-row`, `#with-lang-row` for both `Lang` and `Study`), Study CEFR filter (`#study-cefr-row`), Game config switcher (with `▾ All (N)` / `▴ Less` 2-column vertical expansion), Set switcher (`#part-switcher-row`), custom Math config builder (`#new-config-panel`), Last Score banner (`#last-result`), Play / Practice buttons, collapsible **My Ranks & Scores** card (`#overview-card`), collapsible **Progress & Review** card (`#review-card`), and paginated **Leaderboard** card.
+  - `#home-view`: User switcher, Mode switcher (`#mode-switcher-row` / `#mode-list`: `⏱️ 1-Min`, `🏁 60 Qs`), Topic switcher (`🔢 Math`, `🌍 Geo`, `💬 Lang`, `🎓 Study`, `🧩 Other`), Geo Region filter (`#geo-region-row`: `🌐 World`, `🇨🇭 Switzerland`), shared Language filters (`#learn-lang-row`, `#with-lang-row` for both `Lang` and `Study`), Study CEFR filter (`#study-cefr-row`), Game config switcher (with `▾ All (N)` / `▴ Less` 2-column vertical expansion), Set switcher (`#part-switcher-row`), custom Math config builder (`#new-config-panel`), Last Score banner (`#last-result`), Play / Practice buttons, collapsible **My Ranks & Scores** card (`#overview-card`), collapsible **Progress & Review** card (`#review-card`), and paginated **Leaderboard** card.
   - `#user-view`: Full-screen **Player Profile Page** with `⏱️ 1-Min` / `🏁 60 Qs` mode toggle (`#user-mode-1min-btn`, `#user-mode-all-btn`), Full/Mini scope tabs, `🎛️ Filters`, and pagination showing a player's summary stats and performances across all games sorted by `🏆 By Rank`, `📈 By Score`, or `🎯 Play Next`.
   - `#game-view`: Gameplay HUD (60s countdown or Time Attack stopwatch & progress), Ghost Race live split HUD (`#race-hud-bar`), equation card (`#math-eq-group`) or 2-choice quiz prompt (`#quiz-prompt-group`), numeric keypad (`#keypad`) or 2-choice buttons (`#quiz-choices`), and interactive replay panel (`#replay-panel`).
 - `privacy.html`: Static Privacy Policy page linked from the app footer (included in `sw.js` `APP_SHELL`).
 - `style.css`: Mobile-first styles (`max-width: 440px`), Light/Dark theme CSS variables (`:root` and `:root[data-theme="dark"]`), animations, and responsive layouts.
 - `assets/`:
   - `assets/icons/`: App and PWA icons (`favicon.svg`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`).
+  - `assets/flags/ch/`: 26 official square Swiss canton flag SVGs (`ZH.svg` .. `JU.svg`, cached on demand in `GEO_FLAGS_CACHE` by `sw.js`).
   - `assets/store/`: Google Play Store listing graphics (`feature-graphic.png` and `screenshot-1..4.png`).
 - `data/` (**DO NOT READ OR GREP** unless modifying raw dataset entries):
   - `data/geo-map-data.js`: Defines `GEO_MAP_DATA` (`{ a: encodedArcs, g: countryPolys, v: { [countryName]: [geomIdxs, lon0, lat0, spanY, pinLon, pinLat] } }`), derived from public-domain Natural Earth (`1:50m` + Tuvalu `1:10m`).
+  - `data/swiss-geo-data.js`: Defines `SWISS_CANTONS` (`[[code, localName, capital], ...]` in constitutional order, 26 items) and `SWISS_CANTON_MAP_DATA` (`{ w, h, c, p, l }` pre-projected canton & lakes SVG paths derived from swisstopo / `swiss-maps`).
   - `data/quiz-datasets.js`: Defines raw quiz datasets:
     - `UN_MEMBER_STATES`: `[[country, flagEmoji, capital], ...]` (193 items)
     - `COMMON_WORDS_1000`: `[[en, pt, es, fr, de], ...]` (1,000 items)
@@ -90,21 +92,13 @@ The project uses a split-hosting architecture so `localStorage` stays on a singl
   - `data/study-fr-a2-{en,pt,es,de}.js`: Register `STUDY_FR_A2_PACKS.{en,pt,es,de}`, aligned 1:1 with `STUDY_FR_A2_VOCAB_CORE` and `STUDY_FR_A2_PHRASES_CORE`.
 - `js/`:
   - `js/study-meta-bridge.js`: ESM bridge exposing `STUDY_COURSES_META`, `STUDY_LANGUAGE_META`, `STUDY_CEFR_ORDER`, and `resolveStudyConfigIdAlias` from `lib/study-meta.js` onto `window` before `js/quiz-data.js` executes.
-  - `js/geo-maps.js`: Lightweight (~8 KB) `renderGeoMapSvg()` projection, viewport clipping, and microstate target-ring renderer using `GEO_MAP_DATA`.
-  - `js/quiz-data.js`: Config registry defining `BUILTIN_QUIZ_CONFIGS` with **256** built-in 2-choice quiz base configurations (**1,530** total including mini-parts/sets), plus lazy-loading & hydration (`ensureStudyConfigLoaded()`) for Study courses:
-    - **🌍 Geography (`12` configs — 193 UN Member States)**:
-      - `cfg_geo_flag_country` (`Flag → Country`)
-      - `cfg_geo_country_flag` (`Country → Flag`)
-      - `cfg_geo_country_capital` (`Country → Capital`)
-      - `cfg_geo_capital_country` (`Capital → Country`)
-      - `cfg_geo_flag_capital` (`Flag → Capital`)
-      - `cfg_geo_capital_flag` (`Capital → Flag`)
-      - `cfg_geo_map_country` (`Map → Country`)
-      - `cfg_geo_country_map` (`Country → Map`)
-      - `cfg_geo_map_flag` (`Map → Flag`)
-      - `cfg_geo_flag_map` (`Flag → Map`)
-      - `cfg_geo_map_capital` (`Map → Capital`)
-      - `cfg_geo_capital_map` (`Capital → Map`)
+  - `js/geo-maps.js`: Lightweight SVG map & flag renderer (`renderGeoMapSvg()`, `renderGeoFlagHtml()`, `renderGeoVisualHtml()`, `preloadSwissCantonFlags()`) using `GEO_MAP_DATA` and `SWISS_CANTON_MAP_DATA`.
+  - `js/quiz-data.js`: Config registry defining `BUILTIN_QUIZ_CONFIGS` with **276** built-in 2-choice quiz base configurations (**1,550** total including mini-parts/sets), plus lazy-loading & hydration (`ensureStudyConfigLoaded()`) for Study courses:
+    - **🌍 Geography (`32` configs — `12` World UN Member States + `20` Switzerland Cantons)**:
+      - **World (`12` configs — 193 UN Member States)**:
+        - `cfg_geo_flag_country` (`Flag → Country`), `cfg_geo_country_flag` (`Country → Flag`), `cfg_geo_country_capital` (`Country → Capital`), `cfg_geo_capital_country` (`Capital → Country`), `cfg_geo_flag_capital` (`Flag → Capital`), `cfg_geo_capital_flag` (`Capital → Flag`), `cfg_geo_map_country` (`Map → Country`), `cfg_geo_country_map` (`Country → Map`), `cfg_geo_map_flag` (`Map → Flag`), `cfg_geo_flag_map` (`Flag → Map`), `cfg_geo_map_capital` (`Map → Capital`), `cfg_geo_capital_map` (`Capital → Map`)
+      - **Switzerland (`20` configs — 26 Cantons, all directed pairs across `flag`, `canton`, `code`, `capital`, `map`)**:
+        - `cfg_geo_ch_{src}_{dst}` (`chflag:` SVG flag tokens, local canton names, 2-letter codes, capitals, and `chmap:` SVG map tokens)
     - **💬 Language & Wordplay (`50` configs across `en`, `pt`, `es`, `fr`, `de`)**:
       - `cfg_lang_{src}_{dst}` (all 20 directed translation pairs across `en`, `pt`, `es`, `fr`, `de`, 1,000 most common words each)
       - `cfg_lang_emoji_{code}`, `cfg_lang_{code}_emoji` (`Emoji ↔ Language`, 10 configs, 1,000 most used emojis)

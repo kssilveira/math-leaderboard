@@ -1,11 +1,13 @@
-const CACHE_NAME = 'math-leaderboard-v96';
+const CACHE_NAME = 'math-leaderboard-v97';
 const STUDY_DATA_CACHE = 'math-leaderboard-study-data-v1';
+const GEO_FLAGS_CACHE = 'math-leaderboard-geo-flags-v1';
 const APP_SHELL = [
   './',
   './index.html',
   './privacy.html',
   './style.css',
   './data/geo-map-data.js',
+  './data/swiss-geo-data.js',
   './data/quiz-datasets.js',
   './lib/study-meta.js',
   './js/study-meta-bridge.js',
@@ -42,12 +44,16 @@ function isStudyDataRequest(url) {
   return url.pathname.includes('/data/study-') && url.pathname.endsWith('.js');
 }
 
+function isGeoFlagRequest(url) {
+  return url.pathname.includes('/assets/flags/') && url.pathname.endsWith('.svg');
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME && key !== STUDY_DATA_CACHE) {
+          if (key !== CACHE_NAME && key !== STUDY_DATA_CACHE && key !== GEO_FLAGS_CACHE) {
             return caches.delete(key);
           }
           return null;
@@ -60,7 +66,7 @@ self.addEventListener('activate', (event) => {
 
 // Stale-while-revalidate for same-origin app assets so cached shell, datasets, and
 // icons load immediately while refreshing in the background. Lazy Study packs live
-// in STUDY_DATA_CACHE so APP_SHELL version bumps preserve offline courses.
+// in STUDY_DATA_CACHE and flag SVGs live in GEO_FLAGS_CACHE so APP_SHELL bumps preserve them.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -69,7 +75,11 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   const isNavigate = request.mode === 'navigate';
-  const targetCache = isStudyDataRequest(url) ? STUDY_DATA_CACHE : CACHE_NAME;
+  const targetCache = isStudyDataRequest(url)
+    ? STUDY_DATA_CACHE
+    : isGeoFlagRequest(url)
+      ? GEO_FLAGS_CACHE
+      : CACHE_NAME;
   const cacheKey = isNavigate
     ? (url.pathname.endsWith('/') ? './index.html' : `${url.origin}${url.pathname}`)
     : request;

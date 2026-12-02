@@ -5,6 +5,7 @@ const STORAGE_KEYS = {
   userId: 'math_user_id',
   username: 'math_username',
   activeCategory: 'math_active_category_v1',
+  activeGeoRegion: 'math_active_geo_region_v1',
   activeLearnLang: 'math_active_learn_lang_v1',
   activeWithLang: 'math_active_with_lang_v1',
   activeStudyCefr: 'math_active_study_cefr_v1',
@@ -105,6 +106,7 @@ if (!activeWithLang || activeWithLang === activeLearnLang) {
   activeWithLang = VALID_LANG_FILTERS.find((c) => c !== activeLearnLang) || 'en';
 }
 let activeStudyCefr = localStorage.getItem(STORAGE_KEYS.activeStudyCefr) || 'a1';
+let activeGeoRegion = localStorage.getItem(STORAGE_KEYS.activeGeoRegion) === 'ch' ? 'ch' : 'world';
 let activeConfigId = '';
 let draftConfig = null;
 let leaderboardPage = 1;
@@ -232,6 +234,8 @@ const deleteUserBtn = document.getElementById('delete-user-btn');
 
 const categoryListEl = document.getElementById('category-list');
 const categoryBtns = categoryListEl ? Array.from(categoryListEl.querySelectorAll('[data-category]')) : [];
+const geoRegionRow = document.getElementById('geo-region-row');
+const geoRegionListEl = document.getElementById('geo-region-list');
 const modeListEl = document.getElementById('mode-list');
 const modeBtns = modeListEl ? Array.from(modeListEl.querySelectorAll('[data-mode]')) : [];
 const learnLangRow = document.getElementById('learn-lang-row');

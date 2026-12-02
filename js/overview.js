@@ -132,11 +132,21 @@ function getOverviewFilterGroups() {
       ]
     },
     {
+      label: 'Region',
+      dimmed: overviewExcludedTags.has('topic:geo'),
+      options: [
+        { tag: 'geo_region:world', label: '🌐 World' },
+        { tag: 'geo_region:ch', label: '🇨🇭 Switzerland' }
+      ]
+    },
+    {
       label: 'Geo',
       dimmed: overviewExcludedTags.has('topic:geo'),
       options: [
         { tag: 'geo:flag', label: '🚩 Flag' },
         { tag: 'geo:country', label: '🌐 Country' },
+        { tag: 'geo:canton', label: '🏔️ Canton' },
+        { tag: 'geo:code', label: '🏷️ Code' },
         { tag: 'geo:capital', label: '🏛️ Capital' },
         { tag: 'geo:map', label: '🗺️ Map' }
       ]
@@ -174,9 +184,11 @@ function getOverviewConfigTags(cfg) {
   const baseId = String((cfg && (cfg.parentId || cfg.id)) || '').replace(/__p\d+$/, '');
 
   if (cat === 'geo') {
-    const geoTokens = baseId.replace(/^cfg_geo_/, '').split('_');
+    const isCh = (cfg && cfg.geoRegion === 'ch') || baseId.startsWith('cfg_geo_ch_');
+    tags.push(isCh ? 'geo_region:ch' : 'geo_region:world');
+    const geoTokens = baseId.replace(/^cfg_geo_(?:ch_)?/, '').split('_');
     geoTokens.forEach((tok) => {
-      if (tok === 'flag' || tok === 'country' || tok === 'capital' || tok === 'map') {
+      if (tok === 'flag' || tok === 'country' || tok === 'canton' || tok === 'code' || tok === 'capital' || tok === 'map') {
         tags.push(`geo:${tok}`);
       }
     });

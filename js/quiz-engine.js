@@ -125,9 +125,20 @@ function isMapVal(val) {
   return typeof isGeoMapToken === 'function' && isGeoMapToken(val);
 }
 
+function isFlagTokenVal(val) {
+  return typeof isGeoFlagToken === 'function' && isGeoFlagToken(val);
+}
+
+function isVisualVal(val) {
+  return isMapVal(val) || isFlagTokenVal(val);
+}
+
 function formatQuizAnswerText(val) {
   if (isMapVal(val)) {
     return `🗺️ ${getGeoMapCountryName(val)}`;
+  }
+  if (isFlagTokenVal(val)) {
+    return `🚩 ${getGeoFlagLabel(val)}`;
   }
   return String(val ?? '');
 }
@@ -139,6 +150,13 @@ function renderInlineQuizValHtml(val, asSlot = false) {
     return asSlot
       ? `<span class="review-q-slot review-slot-map" title="${cname}">${svg}</span>`
       : `<span class="review-inline-map" title="${cname}">${svg}</span>`;
+  }
+  if (isFlagTokenVal(val)) {
+    const fname = escapeHtml(getGeoFlagLabel(val));
+    const img = renderGeoFlagHtml(val, { variant: 'mini' });
+    return asSlot
+      ? `<span class="review-q-slot review-slot-flag" title="${fname}">${img}</span>`
+      : `<span class="review-inline-flag" title="${fname}">${img}</span>`;
   }
   return asSlot
     ? `<span class="review-q-slot">${escapeHtml(val)}</span>`

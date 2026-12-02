@@ -138,6 +138,15 @@
         </div>
       </div>
 
+      <!-- Geography Region Filter (shown when Topic === 'geo') -->
+      <div id="geo-region-row" class="switcher-row geo-filter-row hidden" data-switcher-key="geoRegion" aria-label="Geography Region">
+        <span class="switcher-label">Region</span>
+        <div id="geo-region-list" class="pill-list" role="tablist"></div>
+        <div class="switcher-actions hidden">
+          <button class="add-pill-btn expand-pill-btn hidden" type="button" aria-expanded="false" title="Expand or collapse all regions">▾ All</button>
+        </div>
+      </div>
+
       <!-- Shared Language Filters (shown when Topic === 'lang' or 'study') -->
       <div id="learn-lang-row" class="switcher-row lang-filter-row hidden" data-switcher-key="learnLang" aria-label="Language to Learn">
         <span class="switcher-label">Learn</span>
@@ -614,6 +623,7 @@
   <canvas id="celebration-canvas" class="celebration-canvas hidden" aria-hidden="true"></canvas>
 
   <script defer src="data/geo-map-data.js"></script>
+  <script defer src="data/swiss-geo-data.js"></script>
   <script defer src="data/quiz-datasets.js"></script>
   <script type="module" src="js/study-meta-bridge.js"></script>
   <script defer src="js/geo-maps.js"></script>

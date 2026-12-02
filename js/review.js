@@ -4,7 +4,7 @@ function formatQuestionForReviewHtml(rawQ, targetConfigId = activeConfigId) {
   const q = normalizeQuestionRecord(rawQ, targetConfigId);
   if (q.op === '?') {
     const promptStr = String(q.prompt || '');
-    const mainHtml = (!isMapVal(promptStr) && promptStr.includes('___'))
+    const mainHtml = (!isVisualVal(promptStr) && promptStr.includes('___'))
       ? fillClozePromptHtml(promptStr, q.expected)
       : `${renderInlineQuizValHtml(q.prompt, false)} → ${renderInlineQuizValHtml(q.expected, true)}`;
     const cfg = getConfigById(targetConfigId);

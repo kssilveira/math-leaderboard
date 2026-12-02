@@ -363,6 +363,22 @@ function appendPillPerfMeta(btn, cfgId) {
   }
 }
 
+const GEO_REGION_OPTIONS = [
+  { key: 'world', label: '🌐 World' },
+  { key: 'ch', label: '🇨🇭 Switzerland' }
+];
+
+function getConfigGeoRegion(cfg) {
+  if (!cfg) return 'world';
+  if (cfg.geoRegion) return cfg.geoRegion;
+  if (typeof cfg.id === 'string' && cfg.id.startsWith('cfg_geo_ch_')) return 'ch';
+  return 'world';
+}
+
+function configMatchesGeoRegion(cfg, region = activeGeoRegion) {
+  return getConfigGeoRegion(cfg) === region;
+}
+
 function configMatchesLangFilter(cfg, learnCode = activeLearnLang, withCode = activeWithLang) {
   if (!cfg || !Array.isArray(cfg.langs) || cfg.langs.length === 0) return false;
   if (!learnCode) return true;
@@ -645,13 +661,39 @@ function renderConfigsUI() {
     btn.setAttribute('aria-selected', isCatActive ? 'true' : 'false');
   });
 
+  const isGeo = activeCategory === 'geo';
   const isLang = activeCategory === 'lang';
   const isStudy = activeCategory === 'study';
   const showLangPair = isLang || isStudy;
 
+  if (geoRegionRow) geoRegionRow.classList.toggle('hidden', !isGeo);
   if (learnLangRow) learnLangRow.classList.toggle('hidden', !showLangPair);
   if (withLangRow) withLangRow.classList.toggle('hidden', !showLangPair);
   if (studyCefrRow) studyCefrRow.classList.toggle('hidden', !isStudy);
+
+  if (isGeo) {
+    if (!configMatchesGeoRegion(activeBaseCfg, activeGeoRegion)) {
+      activeGeoRegion = getConfigGeoRegion(activeBaseCfg);
+      localStorage.setItem(STORAGE_KEYS.activeGeoRegion, activeGeoRegion);
+    }
+    if (geoRegionListEl) {
+      geoRegionListEl.innerHTML = '';
+      GEO_REGION_OPTIONS.forEach((opt) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isActive = opt.key === activeGeoRegion;
+        btn.className = 'pill-btn' + (isActive ? ' active' : '');
+        btn.textContent = opt.label;
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        btn.addEventListener('click', () => switchGeoRegion(opt.key));
+        geoRegionListEl.appendChild(btn);
+      });
+    }
+    if (activeGeoRegion === 'ch' && typeof preloadSwissCantonFlags === 'function') {
+      preloadSwissCantonFlags();
+    }
+  }
 
   if (isLang && !configMatchesLangFilter(activeBaseCfg, activeLearnLang, activeWithLang)) {
     const cfgLangs = Array.isArray(activeBaseCfg.langs)
@@ -752,18 +794,20 @@ function renderConfigsUI() {
   configListEl.innerHTML = '';
   const allCategoryConfigs = getBaseConfigsForCategory(activeCategory);
   const categoryConfigs =
-    isLang
-      ? allCategoryConfigs.filter((c) => configMatchesLangFilter(c, activeLearnLang, activeWithLang))
-      : isStudy
-        ? allCategoryConfigs.filter((c) => configMatchesStudyFilters(c))
-        : allCategoryConfigs;
+    isGeo
+      ? allCategoryConfigs.filter((c) => configMatchesGeoRegion(c, activeGeoRegion))
+      : isLang
+        ? allCategoryConfigs.filter((c) => configMatchesLangFilter(c, activeLearnLang, activeWithLang))
+        : isStudy
+          ? allCategoryConfigs.filter((c) => configMatchesStudyFilters(c))
+          : allCategoryConfigs;
 
   categoryConfigs.forEach((cfg) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     const isBaseActive = cfg.id === activeBaseCfg.id;
     btn.className = 'pill-btn' + (isBaseActive ? ' active' : '');
-    const pillLabel = activeCategory === 'study' && cfg.shortLabel ? cfg.shortLabel : formatConfigLabel(cfg);
+    const pillLabel = (activeCategory === 'study' || activeCategory === 'geo') && cfg.shortLabel ? cfg.shortLabel : formatConfigLabel(cfg);
     const labelText = document.createTextNode(pillLabel);
     btn.appendChild(labelText);
     appendPillPerfMeta(btn, cfg.id);
@@ -828,11 +872,13 @@ async function switchCategory(targetCat) {
   const currentCfg = getActiveConfig();
   if ((!currentCfg || getConfigCategory(currentCfg) !== targetCat) && catConfigs.length > 0) {
     const preferredCfg =
-      targetCat === 'lang'
-        ? (catConfigs.find(c => configMatchesLangFilter(c, activeLearnLang, activeWithLang)) || catConfigs[0])
-        : targetCat === 'study'
-          ? (catConfigs.find(c => configMatchesStudyFilters(c)) || catConfigs[0])
-          : catConfigs[0];
+      targetCat === 'geo'
+        ? (catConfigs.find(c => configMatchesGeoRegion(c, activeGeoRegion)) || catConfigs[0])
+        : targetCat === 'lang'
+          ? (catConfigs.find(c => configMatchesLangFilter(c, activeLearnLang, activeWithLang)) || catConfigs[0])
+          : targetCat === 'study'
+            ? (catConfigs.find(c => configMatchesStudyFilters(c)) || catConfigs[0])
+            : catConfigs[0];
     activeConfigId = preferredCfg.id;
     leaderboardPage = 1;
     localStorage.setItem(STORAGE_KEYS.activeConfigId, activeConfigId);
@@ -844,6 +890,45 @@ async function switchCategory(targetCat) {
   renderLeaderboard();
   renderReview();
   preloadStudyConfigInBackground(activeConfigId);
+}
+
+function switchGeoRegion(targetRegion) {
+  if (isPlaying) return;
+  const nextRegion = targetRegion === 'ch' ? 'ch' : 'world';
+  if (nextRegion === activeGeoRegion) return;
+  activeGeoRegion = nextRegion;
+  localStorage.setItem(STORAGE_KEYS.activeGeoRegion, activeGeoRegion);
+  if (activeCategory !== 'geo') return;
+
+  const activeCfg = getActiveConfig();
+  const activeBaseCfg = getBaseConfig(activeCfg);
+  if (!configMatchesGeoRegion(activeBaseCfg, activeGeoRegion)) {
+    const matching = getBaseConfigsForCategory('geo').filter(c => configMatchesGeoRegion(c, activeGeoRegion));
+    if (matching.length > 0) {
+      const baseId = String((activeBaseCfg && activeBaseCfg.id) || '');
+      let equivId = '';
+      if (activeGeoRegion === 'ch' && baseId.startsWith('cfg_geo_')) {
+        equivId = `cfg_geo_ch_${baseId.slice('cfg_geo_'.length).replace(/\bcountry\b/g, 'canton')}`;
+      } else if (activeGeoRegion === 'world' && baseId.startsWith('cfg_geo_ch_')) {
+        equivId = `cfg_geo_${baseId.slice('cfg_geo_ch_'.length).replace(/\bcanton\b/g, 'country')}`;
+      }
+      const equivCfg = equivId ? matching.find(c => c.id === equivId) : null;
+      const targetBase = equivCfg || matching[0];
+      activeConfigId = targetBase.id;
+      leaderboardPage = 1;
+      localStorage.setItem(STORAGE_KEYS.activeConfigId, activeConfigId);
+      closeNewConfigPanel();
+      lastResult.classList.add('hidden');
+      renderConfigsUI();
+      renderLeaderboard();
+      renderReview();
+      renderOverview();
+      refreshSingleConfigLeaderboard(activeConfigId);
+      return;
+    }
+  }
+  renderConfigsUI();
+  renderOverview();
 }
 
 function switchLangPairFilter(filterType, targetValue) {
