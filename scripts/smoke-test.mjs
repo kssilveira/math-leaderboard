@@ -153,6 +153,16 @@ runCheck('PWA APP_SHELL & index.html script alignment', () => {
     assert.equal(seenIds.has(id), false, `Duplicate id "${id}" found in index.html`);
     seenIds.add(id);
   }
+
+  // Verify translation opt-out so browser auto-translate never mutates quiz tokens (e.g. SO -> ALSO, UR -> Bist du)
+  const htmlTagMatch = indexHtml.match(/<html\b[^>]*>/i);
+  assert.ok(htmlTagMatch && /\btranslate=['"]no['"]/i.test(htmlTagMatch[0]) && /\bnotranslate\b/i.test(htmlTagMatch[0]), '<html> must declare translate="no" and class="notranslate"');
+  assert.ok(/<meta\s+name=['"]google['"]\s+content=['"]notranslate['"]\s*>/i.test(indexHtml), '<meta name="google" content="notranslate"> missing from index.html');
+  for (const id of ['quiz-prompt-group', 'quiz-choices', 'review-list', 'replay-log-list']) {
+    const tagMatch = indexHtml.match(new RegExp(`<[^>]+\\bid=['"]${id}['"][^>]*>`, 'i'));
+    assert.ok(tagMatch, `Missing #${id} in index.html`);
+    assert.ok(/\btranslate=['"]no['"]/i.test(tagMatch[0]) && /\bnotranslate\b/i.test(tagMatch[0]), `#${id} must declare translate="no" and class="notranslate"`);
+  }
 });
 
 // 3. OG metadata & config labels check
@@ -1432,7 +1442,12 @@ await runAsyncCheck('Swiss Cantons configs, flag SVGs, canton maps, overview fil
   assert.equal(chOvCtx.isOverviewConfigVisible(chOvConfigs[2]), false);
   assert.equal(chOvCtx.isOverviewConfigVisible(chOvConfigs[1]), true);
 
-  // Verify OG leaderboard cards render VDOM cleanly for Swiss canton configs
+  // Verify OG leaderboard cards render VDOM cleanly for Swiss canton configs and Ticino flag uses horizontal stripes
+  const tiShapes = common.OG_SAMPLE_FLAGS['chflag:TI'];
+  assert.equal(tiShapes.length, 2);
+  assert.equal(tiShapes[0].props.height, '30');
+  assert.equal(tiShapes[1].props.height, '30');
+  assert.equal(tiShapes[1].props.y, '30');
   assert.equal(boardCard.renderLeaderboardCard([{ rank: 1, username: 'Helvetia', score: 40 }], 'cfg_geo_ch_flag_canton').type, 'div');
   assert.equal(boardCard.renderLeaderboardCard([{ rank: 1, username: 'Helvetia', score: 40 }], 'cfg_geo_ch_canton_flag').type, 'div');
   assert.equal(boardCard.renderLeaderboardCard([{ rank: 1, username: 'Helvetia', score: 40 }], 'cfg_geo_ch_map_canton').type, 'div');
