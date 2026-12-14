@@ -291,13 +291,16 @@ function countNonEmptyNotSoleFirst(targetUserId, mode) {
   if (!targetUserId || typeof getLeaderboardsMapForMode !== 'function' || typeof configs === 'undefined') {
     return { total: 0, full: 0, mini: 0 };
   }
-  const boardsMap = getLeaderboardsMapForMode(mode);
+  const resolvedMode = normalizeGameMode(mode);
+  const modeIsTyped = isTypedMode(resolvedMode);
+  const boardsMap = getLeaderboardsMapForMode(resolvedMode);
   if (!boardsMap) return { total: 0, full: 0, mini: 0 };
   let full = 0;
   let mini = 0;
   configs.forEach((cfg) => {
     if (!cfg || !boardsMap[cfg.id]) return;
-    const perf = getUserConfigPerformance(targetUserId, cfg.id, mode);
+    if (modeIsTyped && !isTypedEligibleConfig(cfg)) return;
+    const perf = getUserConfigPerformance(targetUserId, cfg.id, resolvedMode);
     if (!isNonEmptyAndNotSoleFirst(perf)) return;
     if (isMiniConfig(cfg)) mini += 1;
     else full += 1;
@@ -311,12 +314,15 @@ function renderOverviewFilterControls(panelEl, toggleBtnEl, isOpen, onChanged, o
   const offCount = overviewExcludedTags.size;
   const hasActiveFilters = offCount > 0 || overviewIncludeNonFirst;
   const targetUserId = (options && options.targetUserId) || (typeof userId !== 'undefined' ? userId : '');
-  const mode = (options && options.mode === 'all') ? 'all' : '1min';
-  const counts1Min = (overviewIncludeNonFirst || isOpen) ? countNonEmptyNotSoleFirst(targetUserId, '1min') : null;
-  const countsAll = (overviewIncludeNonFirst || isOpen) ? countNonEmptyNotSoleFirst(targetUserId, 'all') : null;
-  const curCounts = mode === 'all' ? countsAll : counts1Min;
-  const otherCounts = mode === 'all' ? counts1Min : countsAll;
-  const otherModeIcon = mode === 'all' ? '⏱️' : '🏁';
+  const mode = options && options.mode ? normalizeGameMode(options.mode) : '1min';
+  const modeInput = getInputMode(mode);
+  const mode1Min = combineGameMode('1min', modeInput);
+  const modeAll = combineGameMode('all', modeInput);
+  const counts1Min = (overviewIncludeNonFirst || isOpen) ? countNonEmptyNotSoleFirst(targetUserId, mode1Min) : null;
+  const countsAll = (overviewIncludeNonFirst || isOpen) ? countNonEmptyNotSoleFirst(targetUserId, modeAll) : null;
+  const curCounts = isAllMode(mode) ? countsAll : counts1Min;
+  const otherCounts = isAllMode(mode) ? counts1Min : countsAll;
+  const otherModeIcon = isAllMode(mode) ? '⏱️' : '🏁';
 
   if (toggleBtnEl) {
     const otherSuffix = otherCounts && otherCounts.total > 0 ? ` · ${otherModeIcon}${otherCounts.total}` : '';
@@ -559,7 +565,7 @@ function closeUserPage(selectConfigId = null) {
 
 function formatOverviewPerfValue(perf, mode) {
   if (!perf) return '—';
-  if (mode === 'all') {
+  if (isAllMode(mode)) {
     return typeof perf.bestTimeMs === 'number' && perf.bestTimeMs > 0
       ? formatDurationMs(perf.bestTimeMs)
       : '—';
@@ -569,7 +575,7 @@ function formatOverviewPerfValue(perf, mode) {
 
 function getOverviewRankUpHintText(perf, mode) {
   if (!perf || perf.isSoleLeader || perf.nextRank === null) return '';
-  if (mode === 'all') {
+  if (isAllMode(mode)) {
     if (perf.msToBeatNext === null) return '';
     return perf.rank === 1
       ? 'Faster for sole #1'
@@ -582,7 +588,7 @@ function getOverviewRankUpHintText(perf, mode) {
 }
 
 function sortOverviewPerformanceItems(items, sortMode, mode) {
-  const isAll = mode === 'all';
+  const isAll = isAllMode(mode);
   items.sort((a, b) => {
     const pa = a.perf;
     const pb = b.perf;
@@ -648,7 +654,9 @@ function sortOverviewPerformanceItems(items, sortMode, mode) {
 
 function renderUserPage() {
   if (!userView || !viewedUserId || !userPageList) return;
-  const mode = (typeof userPageMode !== 'undefined' && userPageMode === 'all') ? 'all' : '1min';
+  const mode = typeof userPageMode !== 'undefined' ? normalizeGameMode(userPageMode) : '1min';
+  const modeIsAll = isAllMode(mode);
+  const modeIsTyped = isTypedMode(mode);
   const isMe = viewedUserId === userId;
   renderOverviewFilterControls(userFiltersPanel, userFilterToggleBtn, isUserPageFiltersOpen, renderUserPage, {
     targetUserId: viewedUserId,
@@ -666,12 +674,20 @@ function renderUserPage() {
   }
 
   if (typeof userMode1MinBtn !== 'undefined' && userMode1MinBtn) {
-    userMode1MinBtn.classList.toggle('active', mode === '1min');
-    userMode1MinBtn.setAttribute('aria-selected', mode === '1min' ? 'true' : 'false');
+    userMode1MinBtn.classList.toggle('active', !modeIsAll);
+    userMode1MinBtn.setAttribute('aria-selected', !modeIsAll ? 'true' : 'false');
   }
   if (typeof userModeAllBtn !== 'undefined' && userModeAllBtn) {
-    userModeAllBtn.classList.toggle('active', mode === 'all');
-    userModeAllBtn.setAttribute('aria-selected', mode === 'all' ? 'true' : 'false');
+    userModeAllBtn.classList.toggle('active', modeIsAll);
+    userModeAllBtn.setAttribute('aria-selected', modeIsAll ? 'true' : 'false');
+  }
+  if (typeof userInputChoiceBtn !== 'undefined' && userInputChoiceBtn) {
+    userInputChoiceBtn.classList.toggle('active', !modeIsTyped);
+    userInputChoiceBtn.setAttribute('aria-selected', !modeIsTyped ? 'true' : 'false');
+  }
+  if (typeof userInputTypeBtn !== 'undefined' && userInputTypeBtn) {
+    userInputTypeBtn.classList.toggle('active', modeIsTyped);
+    userInputTypeBtn.setAttribute('aria-selected', modeIsTyped ? 'true' : 'false');
   }
 
   if (userSortRankBtn) {
@@ -679,7 +695,7 @@ function renderUserPage() {
     userSortRankBtn.setAttribute('aria-selected', userPageSortMode === 'rank' ? 'true' : 'false');
   }
   if (userSortScoreBtn) {
-    userSortScoreBtn.textContent = mode === 'all' ? '⚡ By Time' : '📈 By Score';
+    userSortScoreBtn.textContent = modeIsAll ? '⚡ By Time' : '📈 By Score';
     userSortScoreBtn.classList.toggle('active', userPageSortMode === 'score');
     userSortScoreBtn.setAttribute('aria-selected', userPageSortMode === 'score' ? 'true' : 'false');
   }
@@ -688,7 +704,8 @@ function renderUserPage() {
     userSortNextBtn.setAttribute('aria-selected', userPageSortMode === 'next' ? 'true' : 'false');
   }
 
-  const allItems = configs.map((cfg) => ({
+  const eligibleConfigs = modeIsTyped ? configs.filter(cfg => isTypedEligibleConfig(cfg)) : configs;
+  const allItems = eligibleConfigs.map((cfg) => ({
     cfg,
     cat: getConfigCategory(cfg),
     perf: getUserConfigPerformance(viewedUserId, cfg.id, mode)
@@ -723,21 +740,22 @@ function renderUserPage() {
 
   if (userPageStats) {
     const rankStr = bestRank < Infinity ? `Best rank: #${bestRank}` : 'Unranked';
+    const modeTag = modeIsTyped ? ' (Typed)' : '';
     if (playedItems.length === 0) {
-      userPageStats.textContent = mode === 'all' ? 'No Time Attack runs recorded yet' : 'No games recorded yet';
-    } else if (mode === 'all') {
+      userPageStats.textContent = modeIsAll ? `No Time Attack${modeTag} runs recorded yet` : `No${modeTag} games recorded yet`;
+    } else if (modeIsAll) {
       const fastestMs = playedItems.reduce(
         (minMs, it) => (it.perf.bestTimeMs !== null && it.perf.bestTimeMs < minMs ? it.perf.bestTimeMs : minMs),
         Infinity
       );
       const fastestStr = fastestMs < Infinity ? formatDurationMs(fastestMs) : '—';
-      userPageStats.textContent = `${playedItems.length} games completed · ${firstCount} × 🏆 #1 · ${rankStr} · Fastest: ${fastestStr}`;
+      userPageStats.textContent = `${playedItems.length} games completed${modeTag} · ${firstCount} × 🏆 #1 · ${rankStr} · Fastest: ${fastestStr}`;
     } else {
       const topScore = playedItems.reduce(
         (maxS, it) => (it.perf.bestScore !== null && it.perf.bestScore > maxS ? it.perf.bestScore : maxS),
         0
       );
-      userPageStats.textContent = `${playedItems.length} games played · ${firstCount} × 🏆 #1 · ${rankStr} · Top score: ${topScore}`;
+      userPageStats.textContent = `${playedItems.length} games played${modeTag} · ${firstCount} × 🏆 #1 · ${rankStr} · Top score: ${topScore}`;
     }
   }
 
@@ -777,12 +795,13 @@ function renderUserPage() {
     li.className = 'overview-row' + (cfg.id === activeConfigId ? ' is-active' : '');
     li.title = `Open ${formatConfigLabel(cfg)} leaderboard`;
     li.addEventListener('click', () => {
-      if (typeof activeGameMode !== 'undefined' && activeGameMode !== mode) {
-        activeGameMode = mode;
-        localStorage.setItem(STORAGE_KEYS.activeGameMode, activeGameMode);
-        if (typeof sortConfigsByLeaderboardSize === 'function') {
-          sortConfigsByLeaderboardSize();
-        }
+      activeTimingMode = getTimingMode(mode);
+      activeInputMode = getInputMode(mode);
+      localStorage.setItem(STORAGE_KEYS.activeGameMode, activeTimingMode);
+      localStorage.setItem(STORAGE_KEYS.activeInputMode, activeInputMode);
+      if (typeof syncActiveGameMode === 'function') syncActiveGameMode(cfg);
+      if (typeof sortConfigsByLeaderboardSize === 'function') {
+        sortConfigsByLeaderboardSize();
       }
       closeUserPage(cfg.id);
     });
@@ -836,12 +855,13 @@ function renderUserPage() {
     playNowBtn.title = `Play ${labelStr}`;
     playNowBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (typeof activeGameMode !== 'undefined' && activeGameMode !== mode) {
-        activeGameMode = mode;
-        localStorage.setItem(STORAGE_KEYS.activeGameMode, activeGameMode);
-        if (typeof sortConfigsByLeaderboardSize === 'function') {
-          sortConfigsByLeaderboardSize();
-        }
+      activeTimingMode = getTimingMode(mode);
+      activeInputMode = getInputMode(mode);
+      localStorage.setItem(STORAGE_KEYS.activeGameMode, activeTimingMode);
+      localStorage.setItem(STORAGE_KEYS.activeInputMode, activeInputMode);
+      if (typeof syncActiveGameMode === 'function') syncActiveGameMode(cfg);
+      if (typeof sortConfigsByLeaderboardSize === 'function') {
+        sortConfigsByLeaderboardSize();
       }
       closeUserPage(cfg.id);
       startGame(false);
@@ -894,7 +914,9 @@ function updateOverviewCollapseUI() {
 
 function renderOverview() {
   if (!overviewCard || !overviewList) return;
-  const mode = (typeof activeGameMode !== 'undefined' && activeGameMode === 'all') ? 'all' : '1min';
+  const mode = typeof activeGameMode !== 'undefined' ? normalizeGameMode(activeGameMode) : '1min';
+  const modeIsAll = isAllMode(mode);
+  const modeIsTyped = isTypedMode(mode);
   updateOverviewCollapseUI();
   renderOverviewFilterControls(overviewFiltersPanel, overviewFilterToggleBtn, isOverviewFiltersOpen, renderOverview, {
     targetUserId: userId,
@@ -911,7 +933,7 @@ function renderOverview() {
     overviewSortRankBtn.setAttribute('aria-selected', overviewSortMode === 'rank' ? 'true' : 'false');
   }
   if (overviewSortScoreBtn) {
-    overviewSortScoreBtn.textContent = mode === 'all' ? '⚡ By Time' : '📈 By Score';
+    overviewSortScoreBtn.textContent = modeIsAll ? '⚡ By Time' : '📈 By Score';
     overviewSortScoreBtn.classList.toggle('active', overviewSortMode === 'score');
     overviewSortScoreBtn.setAttribute('aria-selected', overviewSortMode === 'score' ? 'true' : 'false');
   }
@@ -919,6 +941,7 @@ function renderOverview() {
   const boardsMap = overviewIncludeNonFirst ? getLeaderboardsMapForMode(mode) : null;
   const candidateItems = [];
   configs.forEach((cfg) => {
+    if (modeIsTyped && !isTypedEligibleConfig(cfg)) return;
     const baseVisible = isOverviewConfigVisible(cfg);
     if (!baseVisible && !(boardsMap && boardsMap[cfg.id])) {
       return;

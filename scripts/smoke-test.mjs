@@ -61,6 +61,7 @@ const CLASSIC_CLIENT_SCRIPTS = [
   'js/geo-maps.js',
   'js/quiz-data.js',
   'js/quiz-engine.js',
+  'js/typed-input.js',
   'js/audio-speech.js',
   'js/storage.js',
   'js/leaderboard.js',
@@ -95,6 +96,7 @@ runCheck('Script syntax & global lexical non-collision check', () => {
 
   const extractedModules = [
     'js/quiz-engine.js',
+    'js/typed-input.js',
     'js/audio-speech.js',
     'js/storage.js',
     'js/leaderboard.js',
@@ -158,7 +160,7 @@ runCheck('PWA APP_SHELL & index.html script alignment', () => {
   const htmlTagMatch = indexHtml.match(/<html\b[^>]*>/i);
   assert.ok(htmlTagMatch && /\btranslate=['"]no['"]/i.test(htmlTagMatch[0]) && /\bnotranslate\b/i.test(htmlTagMatch[0]), '<html> must declare translate="no" and class="notranslate"');
   assert.ok(/<meta\s+name=['"]google['"]\s+content=['"]notranslate['"]\s*>/i.test(indexHtml), '<meta name="google" content="notranslate"> missing from index.html');
-  for (const id of ['quiz-prompt-group', 'quiz-choices', 'review-list', 'replay-log-list']) {
+  for (const id of ['quiz-prompt-group', 'quiz-choices', 'typed-answer-bar', 'quiz-keyboard', 'review-list', 'replay-log-list']) {
     const tagMatch = indexHtml.match(new RegExp(`<[^>]+\\bid=['"]${id}['"][^>]*>`, 'i'));
     assert.ok(tagMatch, `Missing #${id} in index.html`);
     assert.ok(/\btranslate=['"]no['"]/i.test(tagMatch[0]) && /\bnotranslate\b/i.test(tagMatch[0]), `#${id} must declare translate="no" and class="notranslate"`);
@@ -203,7 +205,7 @@ rt.window = rt;
 rt.globalThis = rt;
 vm.createContext(rt);
 
-for (const rel of ['data/geo-map-data.js', 'data/swiss-geo-data.js', 'data/quiz-datasets.js', 'data/kids-audio-data.js', 'js/geo-maps.js', 'js/quiz-data.js', 'js/quiz-engine.js', 'js/audio-speech.js', 'js/replay.js']) {
+for (const rel of ['data/geo-map-data.js', 'data/swiss-geo-data.js', 'data/quiz-datasets.js', 'data/kids-audio-data.js', 'js/geo-maps.js', 'js/quiz-data.js', 'js/quiz-engine.js', 'js/typed-input.js', 'js/audio-speech.js', 'js/replay.js']) {
   vm.runInContext(readRoot(rel), rt, { filename: rel });
 }
 
@@ -805,6 +807,7 @@ await runAsyncCheck('Time Attack deck builder, time formatting, ascending rankin
   lbCtx.window = lbCtx;
   lbCtx.globalThis = lbCtx;
   vm.createContext(lbCtx);
+  vm.runInContext(readRoot('js/typed-input.js'), lbCtx, { filename: 'js/typed-input.js' });
   vm.runInContext(readRoot('js/leaderboard.js'), lbCtx, { filename: 'js/leaderboard.js' });
   const ranked = lbCtx.getRankedLeaderboard('cfg_other_morse_char', 'all');
   assert.equal(ranked.rankedEntries.length, 3);
@@ -865,6 +868,7 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
   cfgCtx.window = cfgCtx;
   cfgCtx.globalThis = cfgCtx;
   vm.createContext(cfgCtx);
+  vm.runInContext(readRoot('js/typed-input.js'), cfgCtx, { filename: 'js/typed-input.js' });
   vm.runInContext(readRoot('js/configs.js'), cfgCtx, { filename: 'js/configs.js' });
 
   cfgCtx.configs = [...cfgCtx.BUILTIN_QUIZ_CONFIGS];
@@ -974,6 +978,7 @@ runCheck('Cached config popularity sorting, wall-clock 1-Min timer & Time Attack
   fbCtx.window = fbCtx;
   fbCtx.globalThis = fbCtx;
   vm.createContext(fbCtx);
+  vm.runInContext(readRoot('js/typed-input.js'), fbCtx, { filename: 'js/typed-input.js' });
   vm.runInContext(readRoot('js/firebase.js'), fbCtx, { filename: 'js/firebase.js' });
 
   assert.equal(fbCtx.isBetterTimeAttackResult(40000, 2, null), true);
@@ -1159,6 +1164,7 @@ runCheck('Overview additive non-empty & not sole #1 filter', () => {
   ovCtx.window = ovCtx;
   ovCtx.globalThis = ovCtx;
   vm.createContext(ovCtx);
+  vm.runInContext(readRoot('js/typed-input.js'), ovCtx, { filename: 'js/typed-input.js' });
   vm.runInContext(readRoot('js/leaderboard.js'), ovCtx, { filename: 'js/leaderboard.js' });
   vm.runInContext(readRoot('js/overview.js'), ovCtx, { filename: 'js/overview.js' });
 
@@ -1672,6 +1678,261 @@ await runAsyncCheck('Kids Alphabet & Numbers audio configs, mini-parts, auto-seq
   assert.deepEqual(cancelEvents, ['uno']);
   assert.equal(cancelledSeqCompleted, false);
   assert.ok(cancelCount > cancelBefore);
+});
+
+// 15. Typed Answer mode: eligibility, prefix-of-any-word trie, handleTypedCharInput, replays, rules & OG cards
+await runAsyncCheck('Typed Answer mode: eligibility, prefix-of-any-word trie, handleTypedCharInput, replays, rules & OG cards', async () => {
+  // Eligibility
+  assert.equal(rt.isTypedEligibleConfig(rt.getConfigById('cfg_add-sub_0_10_0_10_0_20')), false);
+  assert.equal(rt.isTypedEligibleConfig(rt.getConfigById('cfg_geo_country_flag')), false);
+  assert.equal(rt.isTypedEligibleConfig(rt.getConfigById('cfg_geo_country_map')), false);
+  assert.equal(rt.isTypedEligibleConfig(rt.getConfigById('cfg_geo_ch_canton_flag')), false);
+  assert.equal(rt.isTypedEligibleConfig(rt.getConfigById('cfg_lang_en_emoji')), false);
+  assert.equal(rt.isTypedEligibleConfig(rt.getConfigById('cfg_lang_alpha_audio_en')), false);
+
+  for (const id of [
+    'cfg_geo_flag_country',
+    'cfg_geo_country_capital',
+    'cfg_geo_ch_flag_canton',
+    'cfg_lang_pt_en',
+    'cfg_lang_emoji_en',
+    'cfg_lang_audio_alpha_en',
+    'cfg_lang_audio_num_en',
+    'cfg_study_de_en_a1_vocab_en_de',
+    'cfg_study_en_en_a1_articles',
+    'cfg_chem_symbol_name',
+    'cfg_other_char_morse',
+  ]) {
+    assert.equal(rt.isTypedEligibleConfig(rt.getConfigById(id)), true, `Expected typed-eligible: ${id}`);
+  }
+
+  // World Countries prefix-of-any-word trie
+  const worldCfg = rt.getConfigById('cfg_geo_flag_country');
+  const worldIdx = rt.getTypedPrefixIndex(worldCfg);
+  assert.equal(worldIdx.keyboardType, 'qwerty');
+  assert.equal(rt.getTypedValidNextChars(worldIdx, 'j').has('z'), false);
+  assert.equal(rt.getTypedValidNextChars(worldIdx, 'j').has('a'), true);
+  assert.equal(rt.evaluateTypedPrefix(worldIdx, '🇯🇵', 'Japan', 'jap').status, 'right');
+  assert.equal(rt.evaluateTypedPrefix(worldIdx, '🇬🇧', 'United Kingdom', 'kin').status, 'right');
+  assert.equal(rt.evaluateTypedPrefix(worldIdx, '🇨🇮', "Côte d'Ivoire", 'ivo').status, 'right');
+  assert.equal(rt.evaluateTypedPrefix(worldIdx, '🇳🇪', 'Niger', 'niger').status, 'right');
+  assert.equal(rt.evaluateTypedPrefix(worldIdx, '🇳🇬', 'Nigeria', 'niger').status, 'continue');
+  assert.equal(rt.evaluateTypedPrefix(worldIdx, '🇳🇬', 'Nigeria', 'nigeri').status, 'right');
+  assert.equal(rt.evaluateTypedPrefix(worldIdx, '🇰🇵', 'North Korea', 'korea').status, 'ambiguous');
+  assert.equal(rt.evaluateTypedPrefix(worldIdx, '🇫🇷', 'France', 'g').status, 'wrong');
+
+  // Study vocab (article stripping via word tails + exactIds resolution) & zero-article em-dash
+  const deVocabIdx = rt.getTypedPrefixIndex(rt.getConfigById('cfg_study_de_en_a1_vocab_en_de'));
+  assert.equal(rt.evaluateTypedPrefix(deVocabIdx, 'house', 'das Haus', 'hau').status, 'continue');
+  assert.equal(rt.evaluateTypedPrefix(deVocabIdx, 'house', 'das Haus', 'haus').status, 'right');
+  assert.equal(rt.evaluateTypedPrefix(deVocabIdx, 'homework', 'die Hausaufgabe', 'haus').status, 'continue');
+  assert.equal(rt.evaluateTypedPrefix(deVocabIdx, 'homework', 'die Hausaufgabe', 'hausa').status, 'right');
+
+  const enArtIdx = rt.getTypedPrefixIndex(rt.getConfigById('cfg_study_en_en_a1_articles'));
+  assert.equal(enArtIdx.hasEmDash, true);
+  assert.equal(rt.evaluateTypedPrefix(enArtIdx, 'I love ___ music.', '—', '—').status, 'right');
+  assert.equal(rt.evaluateTypedPrefix(enArtIdx, 'I have ___ dog.', 'a', 'a').status, 'right');
+  assert.equal(rt.evaluateTypedPrefix(enArtIdx, 'She ate ___ apple.', 'an', 'a').status, 'continue');
+  assert.equal(rt.evaluateTypedPrefix(enArtIdx, 'She ate ___ apple.', 'an', 'an').status, 'right');
+
+  // Morse & Digits keyboards + normalizeTypedKeyInput
+  const morseIdx = rt.getTypedPrefixIndex(rt.getConfigById('cfg_other_char_morse'));
+  assert.equal(morseIdx.keyboardType, 'morse');
+  assert.equal(rt.normalizeTypedKeyInput('•', morseIdx), '.');
+  assert.equal(rt.normalizeTypedKeyInput('−', morseIdx), '-');
+  assert.equal(rt.evaluateTypedPrefix(morseIdx, 'A', '• −', '.-').status, 'right');
+
+  const numIdx = rt.getTypedPrefixIndex(rt.getConfigById('cfg_lang_audio_num_en'));
+  assert.equal(numIdx.keyboardType, 'digits');
+
+  // Gameplay handleTypedCharInput: wrong clears & retries without skip or reveal; invalid letters ignored
+  let nextQuestionCalls = 0;
+  let penaltyFlashCalls = 0;
+  const typedGameCtx = {
+    isPlaying: true,
+    isReplaying: false,
+    isPracticeMode: false,
+    activePlayMode: 'all_type',
+    activeConfigId: 'cfg_geo_flag_country',
+    userId: 'u_test',
+    quizChoiceLockTimeout: null,
+    rightCount: 0,
+    wrongCount: 0,
+    currentStreak: 0,
+    typedAnswer: '',
+    isWrong: false,
+    isTypedAmbiguous: false,
+    questionStartTime: Date.now() - 200,
+    currentGameQuestions: [],
+    allModeDeck: [1],
+    allModeTargetCount: 2,
+    gameStartTime: Date.now() - 2000,
+    isRaceMode: false,
+    ALL_MODE_WRONG_PENALTY_MS: 3000,
+    hudScoreLabel: {},
+    scoreDisplay: {},
+    rightDisplay: {},
+    wrongDisplay: {},
+    timerDisplay: {},
+    formatDurationMs: rt.formatDurationMs,
+    currentQuestion: {
+      nums: [0, 1, 0],
+      op: '?',
+      missingIndex: 0,
+      prompt: '🇯🇵',
+      answer: 'Japan',
+      key: 'quiz_0',
+    },
+    currentQuestionRecord: {
+      nums: [0, 1, 0],
+      op: '?',
+      missingIndex: 0,
+      prompt: '🇯🇵',
+      expected: 'Japan',
+      answers: [],
+      wrongAnswers: [],
+      right: 0,
+      wrong: 0,
+      durationMs: 0,
+    },
+    getActiveConfig: () => worldCfg,
+    getBaseConfig: (c) => c,
+    isQuizConfig: (c) => Boolean(c && c.type === 'quiz'),
+    isVisualVal: rt.isVisualVal,
+    isAudioVal: () => false,
+    stopQuizAudioPlayback: () => {},
+    playKeyClickSound: () => {},
+    playRightSound: () => {},
+    playWrongSound: () => {},
+    updateQuestionLastPerformance: () => {},
+    window: {},
+    globalThis: {},
+  };
+  typedGameCtx.window = typedGameCtx;
+  typedGameCtx.globalThis = typedGameCtx;
+  vm.createContext(typedGameCtx);
+  vm.runInContext(readRoot('js/typed-input.js'), typedGameCtx, { filename: 'js/typed-input.js' });
+  vm.runInContext(readRoot('js/game.js'), typedGameCtx, { filename: 'js/game.js' });
+  typedGameCtx.flashTimerPenalty = () => { penaltyFlashCalls += 1; };
+  typedGameCtx.renderQuestion = () => {};
+  typedGameCtx.nextQuestion = () => { nextQuestionCalls += 1; };
+  typedGameCtx.finishGame = () => {};
+
+  // Wrong enabled letter 'g' for Japan -> marks wrong, +3s penalty flash, stays on same question
+  typedGameCtx.handleTypedCharInput('g');
+  assert.equal(typedGameCtx.wrongCount, 1);
+  assert.equal(typedGameCtx.isWrong, true);
+  assert.equal(typedGameCtx.typedAnswer, 'g');
+  assert.equal(nextQuestionCalls, 0);
+  assert.equal(penaltyFlashCalls, 1);
+
+  // Disabled/non-existent prefix letter 'x' -> ignored with 0 penalty
+  typedGameCtx.handleTypedCharInput('x');
+  assert.equal(typedGameCtx.wrongCount, 1);
+  assert.equal(typedGameCtx.isWrong, true);
+
+  // Next valid keystroke 'j' clears wrong state and starts fresh prefix for Japan
+  typedGameCtx.handleTypedCharInput('j');
+  assert.equal(typedGameCtx.isWrong, false);
+  assert.equal(typedGameCtx.typedAnswer, 'j');
+  typedGameCtx.handleTypedCharInput('a');
+  assert.equal(typedGameCtx.typedAnswer, 'ja');
+  // 'z' after 'ja' is invalid in UN countries (only Jamaica/Japan) -> ignored
+  typedGameCtx.handleTypedCharInput('z');
+  assert.equal(typedGameCtx.typedAnswer, 'ja');
+  assert.equal(typedGameCtx.wrongCount, 1);
+  // 'p' -> 'jap' uniquely identifies Japan -> right, advances to next question
+  typedGameCtx.handleTypedCharInput('p');
+  assert.equal(typedGameCtx.rightCount, 1);
+  assert.equal(nextQuestionCalls, 1);
+  assert.equal(typedGameCtx.currentGameQuestions.length, 1);
+  assert.deepEqual(Array.from(typedGameCtx.currentGameQuestions[0].wrongAnswers), ['g']);
+
+  // Replay encode/decode + timeline for 1min_type and all_type (with retry-in-place wrong attempts)
+  const typedAllSession = {
+    username: 'Ada',
+    configId: 'cfg_geo_flag_country',
+    mode: 'all_type',
+    targetCount: 2,
+    score: 0,
+    right: 2,
+    wrong: 2,
+    durationMs: 8500,
+    questions: [
+      { nums: [0, 0, 0], op: '?', missingIndex: 0, answers: ['x', 'y', 'Afghanistan'], wrongAnswers: ['x', 'y'], right: 1, wrong: 2, durationMs: 1500 },
+      { nums: [1, 0, 1], op: '?', missingIndex: 0, answers: ['Albania'], wrongAnswers: [], right: 1, wrong: 0, durationMs: 1000 },
+    ],
+    opponent: {
+      username: 'Grace',
+      mode: 'all_type',
+      targetCount: 2,
+      score: 2,
+      right: 2,
+      wrong: 0,
+      durationMs: 3200,
+      questions: [
+        { nums: [0, 0, 0], op: '?', missingIndex: 0, answers: ['Afghanistan'], wrongAnswers: [], right: 1, wrong: 0, durationMs: 1600 },
+        { nums: [1, 0, 1], op: '?', missingIndex: 0, answers: ['Albania'], wrongAnswers: [], right: 1, wrong: 0, durationMs: 1600 },
+      ],
+    },
+  };
+  const encodedTypedAll = rt.encodeReplayParam(typedAllSession);
+  const decodedTypedAll = await rt.decodeReplayParam(encodedTypedAll);
+  assert.equal(decodedTypedAll.mode, 'all_type');
+  assert.equal(decodedTypedAll.targetCount, 2);
+  assert.deepEqual(Array.from(decodedTypedAll.questions[0].wrongAnswers), ['x', 'y']);
+  assert.equal(decodedTypedAll.questions[0].right, 1);
+  const typedTimeline = rt.buildReplayTimeline(decodedTypedAll, 'cfg_geo_flag_country');
+  assert.equal(typedTimeline.totalDurationMs, 8500);
+  assert.equal(typedTimeline.segments[0].endMs, 7500);
+
+  // Firebase rules check for typed nodes
+  const rules = JSON.parse(readRoot('database.rules.json'));
+  assert.ok(rules.rules.typedLeaderboards.$configId.$userId['.validate']);
+  assert.ok(rules.rules.typedReplays.$configId.$userId['.validate']);
+  assert.ok(rules.rules.typedTimeLeaderboards.$configId.$userId['.validate'].includes("15000 + newData.child('wrong').val() * 3000"));
+  assert.ok(rules.rules.typedTimeReplays.$configId.$userId['.validate']);
+
+  // Middleware + OG cards for typed modes
+  const [mwMod, replayCardMod, boardCardMod, profileCardMod, homeCardMod] = await Promise.all([
+    import('../middleware.js'),
+    import('../lib/og/replay-card.js'),
+    import('../lib/og/leaderboard-card.js'),
+    import('../lib/og/user-profile-card.js'),
+    import('../lib/og/home-card.js'),
+  ]);
+
+  const mwTyped = await mwMod.default(new Request('https://math-leaderboard.vercel.app/?config=cfg_geo_flag_country&mode=1min_type'));
+  const mwTypedHtml = await mwTyped.text();
+  assert.ok(mwTypedHtml.includes('(Typed)'));
+  assert.ok(mwTypedHtml.includes('mode=1min_type'));
+
+  const mwTypedReplay = await mwMod.default(new Request(`https://math-leaderboard.vercel.app/?replay=${encodeURIComponent(encodedTypedAll)}`));
+  const mwTypedReplayHtml = await mwTypedReplay.text();
+  assert.ok(mwTypedReplayHtml.includes('Time Attack (Typed)'));
+
+  const ogDecoded = replayCardMod.decodeReplay(encodedTypedAll);
+  assert.equal(ogDecoded.mode, 'all_type');
+  const ogReplayTree = JSON.stringify(replayCardMod.renderReplayCard(ogDecoded));
+  assert.ok(ogReplayTree.includes('Time Attack · Typed'));
+
+  const ogBoardTree = JSON.stringify(boardCardMod.renderLeaderboardCard([], 'cfg_geo_flag_country', '1min_type'));
+  assert.ok(ogBoardTree.includes('1-Min · Typed'));
+
+  const ogProfileTree = JSON.stringify(profileCardMod.renderUserProfileCard({
+    userId: 'u1',
+    mode: 'all_type',
+    username: 'Ada',
+    gamesRanked: 1,
+    firstPlaceCount: 1,
+    bestRank: 1,
+    topScore: '12.3s',
+    performances: [],
+  }));
+  assert.ok(ogProfileTree.includes('TIME ATTACK · TYPED'));
+
+  const ogHomeTree = JSON.stringify(homeCardMod.renderHomeOverviewCard({ activeGames: 1, uniquePlayers: 1, featuredGames: [] }, 'all_type'));
+  assert.ok(ogHomeTree.includes('Time Attack'));
 });
 
 console.log('');

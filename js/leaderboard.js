@@ -1,15 +1,22 @@
 // --- Ranked Leaderboard Cache, Leaderboard Rendering & User Profile Navigation ---
 
-const rankedLeaderboardCache = new Map();
-const rankedTimeLeaderboardCache = new Map();
+const rankedLeaderboardCaches = {
+  '1min': new Map(),
+  all: new Map(),
+  '1min_type': new Map(),
+  all_type: new Map()
+};
 const EMPTY_RANKED_BOARD = { rankedEntries: [], byUserId: new Map() };
 
-function isAllMode(mode = activeGameMode) {
-  return mode === 'all';
-}
-
 function getLeaderboardsMapForMode(mode = activeGameMode) {
-  if (isAllMode(mode)) {
+  const m = normalizeGameMode(mode);
+  if (m === 'all_type') {
+    return typeof typedTimeLeaderboardsMap !== 'undefined' && typedTimeLeaderboardsMap ? typedTimeLeaderboardsMap : {};
+  }
+  if (m === '1min_type') {
+    return typeof typedLeaderboardsMap !== 'undefined' && typedLeaderboardsMap ? typedLeaderboardsMap : {};
+  }
+  if (m === 'all') {
     return typeof timeLeaderboardsMap !== 'undefined' && timeLeaderboardsMap ? timeLeaderboardsMap : {};
   }
   return typeof leaderboardsMap !== 'undefined' && leaderboardsMap ? leaderboardsMap : {};
@@ -26,13 +33,17 @@ function formatEntryPrimaryValue(entry, mode = activeGameMode) {
 }
 
 function invalidateRankedLeaderboardCache(cfgId = null, mode = null) {
-  if (mode !== 'all') {
-    if (cfgId) rankedLeaderboardCache.delete(cfgId);
-    else rankedLeaderboardCache.clear();
-  }
-  if (mode !== '1min') {
-    if (cfgId) rankedTimeLeaderboardCache.delete(cfgId);
-    else rankedTimeLeaderboardCache.clear();
+  if (mode) {
+    const targetCache = rankedLeaderboardCaches[normalizeGameMode(mode)];
+    if (targetCache) {
+      if (cfgId) targetCache.delete(cfgId);
+      else targetCache.clear();
+    }
+  } else {
+    Object.values(rankedLeaderboardCaches).forEach((cache) => {
+      if (cfgId) cache.delete(cfgId);
+      else cache.clear();
+    });
   }
   if (typeof invalidateConfigPopularityCache === 'function') {
     invalidateConfigPopularityCache(mode);
@@ -41,15 +52,16 @@ function invalidateRankedLeaderboardCache(cfgId = null, mode = null) {
 
 function getRankedLeaderboard(cfgId, mode = activeGameMode) {
   if (!cfgId) return EMPTY_RANKED_BOARD;
-  const resolvedMode = isAllMode(mode) ? 'all' : '1min';
+  const resolvedMode = normalizeGameMode(mode);
+  const resolvedIsAll = isAllMode(resolvedMode);
   const boardObj = getLeaderboardsMapForMode(resolvedMode)[cfgId];
   if (!boardObj) return EMPTY_RANKED_BOARD;
-  const targetCache = resolvedMode === 'all' ? rankedTimeLeaderboardCache : rankedLeaderboardCache;
+  const targetCache = rankedLeaderboardCaches[resolvedMode] || rankedLeaderboardCaches['1min'];
   const cached = targetCache.get(cfgId);
   if (cached) return cached;
 
   const rawEntries = Object.values(boardObj).filter((e) =>
-    resolvedMode === 'all'
+    resolvedIsAll
       ? Boolean(e && typeof e.durationMs === 'number' && e.durationMs > 0)
       : Boolean(e && typeof e.score === 'number')
   );
@@ -58,7 +70,7 @@ function getRankedLeaderboard(cfgId, mode = activeGameMode) {
   const byUserId = new Map();
   const rankedEntries = entries.map((entry, idx) => {
     if (idx > 0) {
-      if (resolvedMode === 'all') {
+      if (resolvedIsAll) {
         if (entry.durationMs > entries[idx - 1].durationMs) {
           currentRank = idx + 1;
         }
@@ -79,14 +91,15 @@ function getRankedLeaderboard(cfgId, mode = activeGameMode) {
 }
 
 function getUserConfigPerformance(targetUserId, cfgId, mode = activeGameMode) {
-  const resolvedMode = isAllMode(mode) ? 'all' : '1min';
+  const resolvedMode = normalizeGameMode(mode);
+  const resolvedIsAll = isAllMode(resolvedMode);
   const { rankedEntries, byUserId } = getRankedLeaderboard(cfgId, resolvedMode);
   const totalPlayers = rankedEntries.length;
   const myHit = byUserId.get(targetUserId) || null;
   const myEntry = myHit ? myHit.entry : null;
   const bestLocal = myEntry ? null : getBestLocalSession(targetUserId, cfgId, resolvedMode);
 
-  if (resolvedMode === 'all') {
+  if (resolvedIsAll) {
     const bestTimeMs = myEntry
       ? myEntry.durationMs
       : (bestLocal && typeof bestLocal.durationMs === 'number' && bestLocal.durationMs > 0 ? bestLocal.durationMs : null);
@@ -124,7 +137,7 @@ function getUserConfigPerformance(targetUserId, cfgId, mode = activeGameMode) {
     }
 
     return {
-      mode: 'all',
+      mode: resolvedMode,
       cfgId,
       totalPlayers,
       rank,
@@ -177,7 +190,7 @@ function getUserConfigPerformance(targetUserId, cfgId, mode = activeGameMode) {
   }
 
   return {
-    mode: '1min',
+    mode: resolvedMode,
     cfgId,
     totalPlayers,
     rank,
@@ -209,7 +222,7 @@ function sortLeaderboard(entries, mode = activeGameMode) {
 }
 
 function hasMyBestReplaySession(mode = activeGameMode) {
-  const resolvedMode = isAllMode(mode) ? 'all' : '1min';
+  const resolvedMode = normalizeGameMode(mode);
   const boardObj = getLeaderboardsMapForMode(resolvedMode)[activeConfigId] || {};
   const myEntry = boardObj[userId];
   if (myEntry && entryHasReplay(myEntry)) return true;
@@ -218,10 +231,10 @@ function hasMyBestReplaySession(mode = activeGameMode) {
 }
 
 function getMyBestLocalScore(mode = activeGameMode) {
-  const resolvedMode = isAllMode(mode) ? 'all' : '1min';
+  const resolvedMode = normalizeGameMode(mode);
   const bestLocal = getBestLocalSession(userId, activeConfigId, resolvedMode);
   if (!bestLocal) return null;
-  if (resolvedMode === 'all') {
+  if (isAllMode(resolvedMode)) {
     return typeof bestLocal.durationMs === 'number' && bestLocal.durationMs > 0 ? bestLocal.durationMs : null;
   }
   return typeof bestLocal.score === 'number' ? bestLocal.score : null;
@@ -229,7 +242,7 @@ function getMyBestLocalScore(mode = activeGameMode) {
 
 function appendEntryActionButtons(container, entry, targetConfigId = activeConfigId, mode = activeGameMode) {
   if (!entryHasReplay(entry)) return;
-  const resolvedMode = isAllMode(mode) ? 'all' : '1min';
+  const resolvedMode = normalizeGameMode(mode);
 
   const replayBtn = document.createElement('button');
   replayBtn.type = 'button';
@@ -252,7 +265,8 @@ function appendEntryActionButtons(container, entry, targetConfigId = activeConfi
 }
 
 function createLeaderboardRowEl(entry, extraLabel = '', mode = activeGameMode) {
-  const resolvedMode = isAllMode(mode) ? 'all' : '1min';
+  const resolvedMode = normalizeGameMode(mode);
+  const resolvedIsAll = isAllMode(resolvedMode);
   const li = document.createElement('li');
   const isMe = entry.userId === userId;
   li.className = 'leaderboard-row' + (isMe ? ' is-me' : '');
@@ -278,7 +292,7 @@ function createLeaderboardRowEl(entry, extraLabel = '', mode = activeGameMode) {
   const scoreSpan = document.createElement('span');
   scoreSpan.className = 'player-score';
   scoreSpan.textContent = formatEntryPrimaryValue(entry, resolvedMode);
-  if (resolvedMode === 'all' && typeof entry.right === 'number') {
+  if (resolvedIsAll && typeof entry.right === 'number') {
     scoreSpan.title = `${entry.right} right · ${entry.wrong || 0} wrong`;
   }
   rightGroup.appendChild(scoreSpan);
@@ -390,7 +404,8 @@ function renderPaginationControls(containerEl, { currentPage, totalPages, onPage
 
 function renderLeaderboard(options = {}) {
   const { skipOverview = false } = options;
-  const mode = isAllMode(activeGameMode) ? 'all' : '1min';
+  const mode = normalizeGameMode(activeGameMode);
+  const modeIsAll = isAllMode(mode);
   const { rankedEntries, byUserId } = getRankedLeaderboard(activeConfigId, mode);
 
   const totalEntries = rankedEntries.length;
@@ -421,7 +436,7 @@ function renderLeaderboard(options = {}) {
   } else {
     myRankValue.textContent = totalEntries > 0 ? `Unranked (of ${totalEntries})` : 'Unranked';
     myBestValue.textContent = localBestVal !== null
-      ? (mode === 'all' ? formatDurationMs(localBestVal) : String(localBestVal))
+      ? (modeIsAll ? formatDurationMs(localBestVal) : String(localBestVal))
       : '—';
     if (myRankJump) {
       myRankJump.classList.remove('clickable');
@@ -441,7 +456,7 @@ function renderLeaderboard(options = {}) {
     if (myEntry) {
       let nextUpEntry = null;
       for (let i = myIndex - 1; i >= 0; i--) {
-        const isBetter = mode === 'all'
+        const isBetter = modeIsAll
           ? rankedEntries[i].durationMs < myEntry.durationMs
           : rankedEntries[i].score > myEntry.score;
         if (isBetter) {
@@ -454,7 +469,7 @@ function renderLeaderboard(options = {}) {
         const prefix = document.createTextNode('↑ Next: ');
         const strongTarget = document.createElement('strong');
         let suffixText;
-        if (mode === 'all') {
+        if (modeIsAll) {
           const diffMs = Math.max(1, myEntry.durationMs - nextUpEntry.durationMs);
           strongTarget.textContent = `#${nextUpEntry.rank} ${nextUpEntry.username} (${formatDurationMs(nextUpEntry.durationMs)})`;
           suffixText = ` · −${formatDurationMs(diffMs)} to tie`;
@@ -473,10 +488,10 @@ function renderLeaderboard(options = {}) {
       } else {
         const coLeaders = rankedEntries.filter((e) => {
           if (e.userId === userId) return false;
-          return mode === 'all' ? e.durationMs === myEntry.durationMs : e.score === myEntry.score;
+          return modeIsAll ? e.durationMs === myEntry.durationMs : e.score === myEntry.score;
         });
         if (coLeaders.length > 0) {
-          nextRankText.textContent = mode === 'all'
+          nextRankText.textContent = modeIsAll
             ? `🏆 Tied #1 with ${coLeaders[0].username} · Faster than ${formatDurationMs(myEntry.durationMs)} for sole #1`
             : `🏆 Tied #1 with ${coLeaders[0].username} · Score ${myEntry.score + 1} (+1) for sole #1`;
           appendEntryActionButtons(nextRankActions, coLeaders[0], activeConfigId, mode);
@@ -485,10 +500,10 @@ function renderLeaderboard(options = {}) {
           }
         } else {
           const runnerUp = rankedEntries.find((e) =>
-            mode === 'all' ? e.durationMs > myEntry.durationMs : e.score < myEntry.score
+            modeIsAll ? e.durationMs > myEntry.durationMs : e.score < myEntry.score
           );
           if (runnerUp) {
-            const leadStr = mode === 'all'
+            const leadStr = modeIsAll
               ? formatDurationMs(runnerUp.durationMs - myEntry.durationMs)
               : `+${myEntry.score - runnerUp.score}`;
             nextRankText.textContent = `🏆 #1 Leader (${leadStr} ahead of #${runnerUp.rank} ${runnerUp.username})`;
@@ -500,7 +515,7 @@ function renderLeaderboard(options = {}) {
       }
     } else if (totalEntries > 0) {
       const entryToCatch = rankedEntries[totalEntries - 1];
-      nextRankText.textContent = mode === 'all'
+      nextRankText.textContent = modeIsAll
         ? `↑ Complete all to rank · ${formatDurationMs(entryToCatch.durationMs)} ties #${entryToCatch.rank} ${entryToCatch.username}`
         : `↑ Score 1+ to rank · ${entryToCatch.score} ties #${entryToCatch.rank} ${entryToCatch.username}`;
       appendEntryActionButtons(nextRankActions, entryToCatch, activeConfigId, mode);
@@ -514,7 +529,7 @@ function renderLeaderboard(options = {}) {
   }
 
   if (totalEntries === 0) {
-    leaderboardList.innerHTML = `<li class="empty-row">${mode === 'all' ? 'No times yet. Be the first!' : 'No scores yet. Be the first!'}</li>`;
+    leaderboardList.innerHTML = `<li class="empty-row">${modeIsAll ? 'No times yet. Be the first!' : 'No scores yet. Be the first!'}</li>`;
     if (leaderboardPinnedMe) leaderboardPinnedMe.classList.add('hidden');
     if (leaderboardPagination) leaderboardPagination.classList.add('hidden');
     if (!skipOverview) {
@@ -588,7 +603,9 @@ function resolveUsernameForUserId(targetUserId, fallback = '') {
   if (localObj && localObj.username) return localObj.username;
   const maps = [
     typeof leaderboardsMap !== 'undefined' ? leaderboardsMap : {},
-    typeof timeLeaderboardsMap !== 'undefined' ? timeLeaderboardsMap : {}
+    typeof timeLeaderboardsMap !== 'undefined' ? timeLeaderboardsMap : {},
+    typeof typedLeaderboardsMap !== 'undefined' ? typedLeaderboardsMap : {},
+    typeof typedTimeLeaderboardsMap !== 'undefined' ? typedTimeLeaderboardsMap : {}
   ];
   for (let m = 0; m < maps.length; m++) {
     const mapObj = maps[m] || {};
@@ -608,9 +625,9 @@ function openUserPage(targetUserId, fallbackName = '', targetMode = null) {
   viewedUserId = targetUserId;
   viewedUsername = resolveUsernameForUserId(targetUserId, fallbackName);
   if (typeof userPageMode !== 'undefined') {
-    userPageMode = targetMode === 'all' || targetMode === '1min'
-      ? targetMode
-      : (typeof activeGameMode !== 'undefined' && activeGameMode === 'all' ? 'all' : '1min');
+    userPageMode = targetMode
+      ? normalizeGameMode(targetMode)
+      : (typeof activeGameMode !== 'undefined' ? normalizeGameMode(activeGameMode) : '1min');
   }
   homeView.classList.remove('active');
   gameView.classList.remove('active');

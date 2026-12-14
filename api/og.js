@@ -23,7 +23,9 @@ export default async function handler(req) {
   const userParam = searchParams.get('user');
   const uParam = searchParams.get('u');
   const configParam = searchParams.get('config');
-  const modeParam = searchParams.get('mode') === 'all' ? 'all' : '1min';
+  const rawMode = searchParams.get('mode');
+  const modeParam =
+    rawMode === 'all' || rawMode === '1min_type' || rawMode === 'all_type' ? rawMode : '1min';
 
   if (replayParam) {
     const decoded = decodeReplay(replayParam);

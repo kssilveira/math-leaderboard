@@ -24,7 +24,8 @@ const STORAGE_KEYS = {
   overviewExcludedFilters: 'math_overview_filters_v1',
   overviewIncludeNonFirst: 'math_overview_include_non_first_v1',
   studyAutoSpeak: 'math_study_auto_speak_v1',
-  activeGameMode: 'math_active_game_mode_v1'
+  activeGameMode: 'math_active_game_mode_v1',
+  activeInputMode: 'math_active_input_mode_v1'
 };
 
 const GAME_DURATION_SECONDS = 60;
@@ -59,6 +60,8 @@ let hasCompactedLegacyHistory = false;
 
 let leaderboardsMap = {}; // { [configId]: { [userId]: { userId, username, score, updatedAt } } }
 let timeLeaderboardsMap = {}; // { [configId]: { [userId]: { userId, username, durationMs, right, wrong, targetCount, updatedAt } } }
+let typedLeaderboardsMap = {};
+let typedTimeLeaderboardsMap = {};
 const knownCloudConfigIds = new Set();
 const claimedUserIds = new Set();
 try {
@@ -73,13 +76,23 @@ let hasRunInitialBackfill = false;
 let lastFullSyncAt = 0;
 const configSyncTimestamps = new Map();
 const timeConfigSyncTimestamps = new Map();
+const typedConfigSyncTimestamps = new Map();
+const typedTimeConfigSyncTimestamps = new Map();
 const CONFIG_REFRESH_TTL_MS = 30000;
 const replayCacheMap = new Map();
 const timeReplayCacheMap = new Map();
+const typedReplayCacheMap = new Map();
+const typedTimeReplayCacheMap = new Map();
 let firebaseReplaysPathSupported = true;
 let firebaseTimeLeaderboardsSupported = true;
-let activeGameMode = localStorage.getItem(STORAGE_KEYS.activeGameMode) === 'all' ? 'all' : '1min';
+let firebaseTypedLeaderboardsSupported = true;
+let firebaseTypedTimeLeaderboardsSupported = true;
+let activeTimingMode = localStorage.getItem(STORAGE_KEYS.activeGameMode) === 'all' ? 'all' : '1min';
+let activeInputMode = localStorage.getItem(STORAGE_KEYS.activeInputMode) === 'type' ? 'type' : 'choice';
+let activeGameMode = activeTimingMode;
 let activePlayMode = '1min';
+let isTypedAmbiguous = false;
+let currentKeyboardLayoutKey = '';
 let allModeDeck = [];
 let allModeTargetCount = 0;
 let stopwatchRafId = null;
@@ -238,6 +251,9 @@ const geoRegionRow = document.getElementById('geo-region-row');
 const geoRegionListEl = document.getElementById('geo-region-list');
 const modeListEl = document.getElementById('mode-list');
 const modeBtns = modeListEl ? Array.from(modeListEl.querySelectorAll('[data-mode]')) : [];
+const inputSwitcherRow = document.getElementById('input-switcher-row');
+const inputListEl = document.getElementById('input-list');
+const inputBtns = inputListEl ? Array.from(inputListEl.querySelectorAll('[data-input]')) : [];
 const learnLangRow = document.getElementById('learn-lang-row');
 const learnLangListEl = document.getElementById('learn-lang-list');
 const withLangRow = document.getElementById('with-lang-row');
@@ -278,6 +294,8 @@ const userSortScoreBtn = document.getElementById('user-sort-score-btn');
 const userSortNextBtn = document.getElementById('user-sort-next-btn');
 const userMode1MinBtn = document.getElementById('user-mode-1min-btn');
 const userModeAllBtn = document.getElementById('user-mode-all-btn');
+const userInputChoiceBtn = document.getElementById('user-input-choice-btn');
+const userInputTypeBtn = document.getElementById('user-input-type-btn');
 const userScopeAllBtn = document.getElementById('user-scope-all-btn');
 const userScopeFullBtn = document.getElementById('user-scope-full-btn');
 const userScopeMiniBtn = document.getElementById('user-scope-mini-btn');
@@ -347,6 +365,8 @@ const mathEqGroup = document.getElementById('math-eq-group');
 const quizPromptGroup = document.getElementById('quiz-prompt-group');
 const quizPromptLabel = document.getElementById('quiz-prompt-label');
 const quizPromptText = document.getElementById('quiz-prompt-text');
+const typedAnswerBar = document.getElementById('typed-answer-bar');
+const typedAnswerText = document.getElementById('typed-answer-text');
 const quizSpeakBtn = document.getElementById('quiz-speak-btn');
 const quizAutoSpeakBtn = document.getElementById('quiz-auto-speak-btn');
 const quizPracticeNote = document.getElementById('quiz-practice-note');
@@ -360,6 +380,7 @@ const minusKey = document.getElementById('minus-key');
 const quizChoicesEl = document.getElementById('quiz-choices');
 const quizChoice0Btn = document.getElementById('quiz-choice-0');
 const quizChoice1Btn = document.getElementById('quiz-choice-1');
+const quizKeyboardEl = document.getElementById('quiz-keyboard');
 const replayPanel = document.getElementById('replay-panel');
 const replayResultBanner = document.getElementById('replay-result-banner');
 const replayBannerLabel = document.getElementById('replay-banner-label');
@@ -435,6 +456,10 @@ modeBtns.forEach((btn) => {
   btn.addEventListener('click', () => switchGameMode(btn.dataset.mode));
 });
 
+inputBtns.forEach((btn) => {
+  btn.addEventListener('click', () => switchInputMode(btn.dataset.input));
+});
+
 getSwitcherRows().forEach((row) => {
   const expandBtn = row.querySelector('.expand-pill-btn');
   const key = row.dataset.switcherKey;
@@ -508,7 +533,7 @@ quitBtn.addEventListener('click', () => {
   if (isReplaying) {
     stopReplay(true);
   } else {
-    finishGame(activePlayMode !== 'all');
+    finishGame(!isAllMode(activePlayMode));
   }
 });
 
@@ -721,14 +746,28 @@ if (userScopeFullBtn) {
 
 if (userMode1MinBtn) {
   userMode1MinBtn.addEventListener('click', () => {
-    userPageMode = '1min';
+    userPageMode = combineGameMode('1min', getInputMode(userPageMode));
     renderUserPage();
   });
 }
 
 if (userModeAllBtn) {
   userModeAllBtn.addEventListener('click', () => {
-    userPageMode = 'all';
+    userPageMode = combineGameMode('all', getInputMode(userPageMode));
+    renderUserPage();
+  });
+}
+
+if (userInputChoiceBtn) {
+  userInputChoiceBtn.addEventListener('click', () => {
+    userPageMode = combineGameMode(getTimingMode(userPageMode), 'choice');
+    renderUserPage();
+  });
+}
+
+if (userInputTypeBtn) {
+  userInputTypeBtn.addEventListener('click', () => {
+    userPageMode = combineGameMode(getTimingMode(userPageMode), 'type');
     renderUserPage();
   });
 }
@@ -873,7 +912,23 @@ if (quizChoicesEl) {
   });
 }
 
-// Physical keyboard support (0-9 and - for Math; 1/2 or ArrowLeft/ArrowRight for Quiz)
+if (quizKeyboardEl) {
+  quizKeyboardEl.addEventListener('pointerdown', (e) => {
+    const btn = e.target.closest('.kb-key');
+    if (!btn || btn.disabled) return;
+    e.preventDefault();
+    handleTypedCharInput(btn.dataset.key);
+  });
+
+  quizKeyboardEl.addEventListener('click', (e) => {
+    if (e.detail !== 0) return;
+    const btn = e.target.closest('.kb-key');
+    if (!btn || btn.disabled) return;
+    handleTypedCharInput(btn.dataset.key);
+  });
+}
+
+// Physical keyboard support (0-9 and - for Math; 1/2 or ArrowLeft/ArrowRight for 2-Choice Quiz; letters/digits/Backspace for Typed Quiz)
 window.addEventListener('keydown', (e) => {
   if (!isPlaying) return;
   if (e.repeat) return;
@@ -886,6 +941,20 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (currentQuestion && currentQuestion.op === '?') {
+    if (isTypedMode(activePlayMode)) {
+      if (typeof isAudioQuestion === 'function' && isAudioQuestion(currentQuestion) && e.key === ' ') {
+        e.preventDefault();
+        playCurrentQuestionAudio({ delayMs: 0 });
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === 'Backspace' || e.key.length === 1) {
+          e.preventDefault();
+          handleTypedCharInput(e.key);
+        }
+      }
+      return;
+    }
     if (typeof isAudioQuestion === 'function' && isAudioQuestion(currentQuestion) && (e.key === ' ' || e.key === 'r' || e.key === 'R')) {
       e.preventDefault();
       playCurrentQuestionAudio({ delayMs: 0 });
@@ -937,15 +1006,27 @@ function initConfigs() {
   rebuildConfigsIndex();
   const urlParams = new URLSearchParams(window.location.search);
   const urlModeParam = urlParams.get('mode');
-  if (urlModeParam === 'all' || urlModeParam === '1min') {
-    activeGameMode = urlModeParam;
-    localStorage.setItem(STORAGE_KEYS.activeGameMode, activeGameMode);
+  if (
+    urlModeParam === 'all' ||
+    urlModeParam === '1min' ||
+    urlModeParam === '1min_type' ||
+    urlModeParam === 'all_type'
+  ) {
+    const normUrlMode = normalizeGameMode(urlModeParam);
+    activeTimingMode = getTimingMode(normUrlMode);
+    activeInputMode = getInputMode(normUrlMode);
+    localStorage.setItem(STORAGE_KEYS.activeGameMode, activeTimingMode);
+    localStorage.setItem(STORAGE_KEYS.activeInputMode, activeInputMode);
   }
   const urlConfigParam = urlParams.get('config');
   const savedConfigId = resolveConfigIdAlias(urlConfigParam || localStorage.getItem(STORAGE_KEYS.activeConfigId));
   const activeCfg = configs.find(c => c.id === savedConfigId) || configs.find(c => !isMiniConfig(c)) || configs[0];
   activeConfigId = activeCfg.id;
   activeCategory = getConfigCategory(activeCfg);
+  if (typeof syncActiveGameMode === 'function') {
+    syncActiveGameMode(activeCfg);
+  }
+  userPageMode = activeGameMode;
 
   renderConfigsUI();
   renderLeaderboard();

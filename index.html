@@ -124,6 +124,18 @@
         </div>
       </div>
 
+      <!-- Input Switcher (shown for typed-eligible quiz games) -->
+      <div id="input-switcher-row" class="switcher-row hidden" data-switcher-key="input" aria-label="Answer Input">
+        <span class="switcher-label">Input</span>
+        <div id="input-list" class="pill-list" role="tablist">
+          <button type="button" class="pill-btn active" data-input="choice" role="tab" aria-selected="true">👆 2-Choice</button>
+          <button type="button" class="pill-btn" data-input="type" role="tab" aria-selected="false" title="Type the first few letters of any word">⌨️ Type</button>
+        </div>
+        <div class="switcher-actions hidden">
+          <button class="add-pill-btn expand-pill-btn hidden" type="button" aria-expanded="false" title="Expand or collapse inputs">▾ All</button>
+        </div>
+      </div>
+
       <!-- Category Switcher -->
       <div id="category-switcher-row" class="switcher-row" data-switcher-key="topic" aria-label="Quiz Categories">
         <span class="switcher-label">Topic</span>
@@ -415,6 +427,15 @@
           </button>
         </div>
 
+        <div class="scope-tabs" role="tablist" aria-label="Filter answer input">
+          <button type="button" id="user-input-choice-btn" class="pill-btn scope-pill active" role="tab" aria-selected="true">
+            👆 2-Choice
+          </button>
+          <button type="button" id="user-input-type-btn" class="pill-btn scope-pill" role="tab" aria-selected="false">
+            ⌨️ Typed
+          </button>
+        </div>
+
         <div class="scope-tabs" role="tablist" aria-label="Filter all, full, or mini games">
           <button type="button" id="user-scope-all-btn" class="pill-btn scope-pill" role="tab" aria-selected="false">
             All
@@ -524,6 +545,9 @@
               <button id="quiz-auto-speak-btn" class="inline-btn quiz-speak-btn hidden" type="button" aria-pressed="false" title="Auto-pronounce in Practice mode" aria-label="Toggle auto-pronunciation">Auto</button>
             </div>
             <span id="quiz-prompt-text" class="quiz-prompt-text"></span>
+            <div id="typed-answer-bar" class="typed-answer-bar hidden notranslate" translate="no" aria-live="polite">
+              <span id="typed-answer-text" class="typed-answer-text empty">Type…</span>
+            </div>
             <div id="quiz-practice-note" class="quiz-practice-note hidden" aria-live="polite"></div>
             <div id="quiz-practice-hint" class="quiz-practice-hint hidden">Tap to continue</div>
           </div>
@@ -548,6 +572,8 @@
         <button type="button" id="quiz-choice-0" class="choice-btn" data-choice="0"></button>
         <button type="button" id="quiz-choice-1" class="choice-btn" data-choice="1"></button>
       </div>
+
+      <div class="quiz-keyboard hidden notranslate" id="quiz-keyboard" role="group" aria-label="On-screen keyboard" translate="no"></div>
 
       <div id="replay-panel" class="replay-panel hidden">
         <div class="replay-info-row">
@@ -633,6 +659,7 @@
   <script defer src="js/geo-maps.js"></script>
   <script defer src="js/quiz-data.js"></script>
   <script defer src="js/quiz-engine.js"></script>
+  <script defer src="js/typed-input.js"></script>
   <script defer src="js/audio-speech.js"></script>
   <script defer src="js/storage.js"></script>
   <script defer src="js/leaderboard.js"></script>

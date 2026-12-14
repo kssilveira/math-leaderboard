@@ -18,6 +18,11 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;');
 }
 
+function normalizeOgMode(raw) {
+  if (raw === 'all_type' || raw === '1min_type' || raw === 'all') return raw;
+  return '1min';
+}
+
 function decodeReplaySummary(encoded) {
   try {
     const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
@@ -33,8 +38,10 @@ function decodeReplaySummary(encoded) {
     const totalMs = payload.q.reduce((sum, q) => sum + (Number(q[4]) || 0), 0);
     const avgSec = (totalMs / payload.q.length / 1000).toFixed(1);
 
-    const mode = payload.m === 'all' ? 'all' : '1min';
-    const targetCount = mode === 'all' ? (Number(payload.n || payload.r) || payload.q.length) : undefined;
+    const mode = normalizeOgMode(payload.m);
+    const isAll = mode === 'all' || mode === 'all_type';
+    const isTyped = mode === '1min_type' || mode === 'all_type';
+    const targetCount = isAll ? (Number(payload.n || payload.r) || payload.q.length) : undefined;
     const durationMs = Number(payload.d) || totalMs;
 
     let opponent = null;
@@ -51,6 +58,8 @@ function decodeReplaySummary(encoded) {
     return {
       username: String(payload.u || 'Player'),
       mode,
+      isAll,
+      isTyped,
       targetCount,
       durationMs,
       score: Number(payload.s) || 0,
@@ -71,18 +80,20 @@ export default async function middleware(request) {
   const configParam = rawConfigParam ? resolveConfigIdAlias(rawConfigParam) : null;
   const userParam = url.searchParams.get('user');
   const uParam = url.searchParams.get('u');
-  const modeParam = url.searchParams.get('mode') === 'all' ? 'all' : '1min';
+  const modeParam = normalizeOgMode(url.searchParams.get('mode'));
+  const modeIsAll = modeParam === 'all' || modeParam === 'all_type';
+  const modeIsTyped = modeParam === '1min_type' || modeParam === 'all_type';
   const origin = url.origin;
 
   let ogTitle =
-    modeParam === 'all'
-      ? '1-Minute Quiz — Time Attack (60 Qs) Leaderboards'
-      : '1-Minute Quiz — Global Leaderboards';
+    modeIsAll
+      ? `1-Minute Quiz — Time Attack (60 Qs)${modeIsTyped ? ' Typed' : ''} Leaderboards`
+      : `1-Minute Quiz — ${modeIsTyped ? 'Typed ' : ''}Global Leaderboards`;
   let ogDesc =
     'Mobile quiz game with 60s sprints & Time Attack (60 Qs) across Math, Geography, Language, Study & Other — with replays, ghost races, and global leaderboards.';
   let ogImage =
-    modeParam === 'all'
-      ? `${origin}/api/og?mode=all&v=4`
+    modeParam !== '1min'
+      ? `${origin}/api/og?mode=${encodeURIComponent(modeParam)}&v=4`
       : `${origin}/api/og?v=4`;
   let targetUrl = CANONICAL_APP_URL + url.search;
 
@@ -90,63 +101,67 @@ export default async function middleware(request) {
     const summary = decodeReplaySummary(replayParam);
     ogImage = `${origin}/api/og?replay=${encodeURIComponent(replayParam)}`;
     if (summary) {
+      const typedSuffix = summary.isTyped ? ' (Typed)' : '';
       if (summary.opponent) {
         const opp = summary.opponent;
-        if (summary.mode === 'all') {
+        if (summary.isAll) {
           const myTime = formatDurationMs(summary.durationMs);
           const oppTime = formatDurationMs(opp.durationMs);
           const diffMs = summary.durationMs - opp.durationMs;
           if (diffMs < 0) {
-            ogTitle = `${summary.username} beat ${opp.username} (${myTime} vs ${oppTime}) in Time Attack!`;
+            ogTitle = `${summary.username} beat ${opp.username} (${myTime} vs ${oppTime}) in Time Attack${typedSuffix}!`;
           } else if (diffMs === 0) {
-            ogTitle = `${summary.username} tied with ${opp.username} (${myTime}) in Time Attack!`;
+            ogTitle = `${summary.username} tied with ${opp.username} (${myTime}) in Time Attack${typedSuffix}!`;
           } else {
-            ogTitle = `${summary.username} vs ${opp.username} (${myTime} vs ${oppTime}) in Time Attack!`;
+            ogTitle = `${summary.username} vs ${opp.username} (${myTime} vs ${oppTime}) in Time Attack${typedSuffix}!`;
           }
-          ogDesc = `Watch Time Attack Ghost Race (${summary.targetCount} Qs): ${summary.username} (${myTime}, ${summary.wrong} wrong) vs ${opp.username} (${oppTime}, ${opp.wrong} wrong).`;
+          ogDesc = `Watch Time Attack${typedSuffix} Ghost Race (${summary.targetCount} Qs): ${summary.username} (${myTime}, ${summary.wrong} wrong) vs ${opp.username} (${oppTime}, ${opp.wrong} wrong).`;
         } else {
           const diff = summary.score - opp.score;
           if (diff > 0) {
-            ogTitle = `${summary.username} beat ${opp.username} (${summary.score} to ${opp.score}) in 1-Min Quiz!`;
+            ogTitle = `${summary.username} beat ${opp.username} (${summary.score} to ${opp.score}) in 1-Min Quiz${typedSuffix}!`;
           } else if (diff === 0) {
-            ogTitle = `${summary.username} tied with ${opp.username} (${summary.score} to ${opp.score}) in 1-Min Quiz!`;
+            ogTitle = `${summary.username} tied with ${opp.username} (${summary.score} to ${opp.score}) in 1-Min Quiz${typedSuffix}!`;
           } else {
-            ogTitle = `${summary.username} vs ${opp.username} (${summary.score} to ${opp.score}) in 1-Min Quiz!`;
+            ogTitle = `${summary.username} vs ${opp.username} (${summary.score} to ${opp.score}) in 1-Min Quiz${typedSuffix}!`;
           }
-          ogDesc = `Watch Ghost Race replay: ${summary.username} (${summary.right} right · ${summary.wrong} wrong) vs ${opp.username} (${opp.right} right · ${opp.wrong} wrong).`;
+          ogDesc = `Watch Ghost Race${typedSuffix} replay: ${summary.username} (${summary.right} right · ${summary.wrong} wrong) vs ${opp.username} (${opp.right} right · ${opp.wrong} wrong).`;
         }
-      } else if (summary.mode === 'all') {
+      } else if (summary.isAll) {
         const myTime = formatDurationMs(summary.durationMs);
-        ogTitle = `${summary.username} finished ${summary.targetCount} Qs in ${myTime} — Time Attack!`;
-        ogDesc = `Watch Time Attack replay: ${summary.right}/${summary.targetCount} right · ${summary.wrong} wrong · ${summary.avgSec}s avg per question.`;
+        ogTitle = `${summary.username} finished ${summary.targetCount} Qs in ${myTime} — Time Attack${typedSuffix}!`;
+        ogDesc = `Watch Time Attack${typedSuffix} replay: ${summary.right}/${summary.targetCount} right · ${summary.wrong} wrong · ${summary.avgSec}s avg per question.`;
       } else {
-        ogTitle = `${summary.username} scored ${summary.score} in 1-Min Quiz!`;
-        ogDesc = `Watch replay: ${summary.right} right · ${summary.wrong} wrong · ${summary.avgSec}s avg per question.`;
+        ogTitle = `${summary.username} scored ${summary.score} in 1-Min Quiz${typedSuffix}!`;
+        ogDesc = `Watch${typedSuffix} replay: ${summary.right} right · ${summary.wrong} wrong · ${summary.avgSec}s avg per question.`;
       }
     }
   } else if (userParam) {
     const playerName = uParam || 'Player';
-    ogTitle = modeParam === 'all'
-      ? `${playerName}'s Time Attack Ranks — 1-Minute Quiz`
-      : `${playerName}'s Ranks & Scores — 1-Minute Quiz`;
-    ogDesc = modeParam === 'all'
-      ? `See ${playerName}'s global Time Attack (60 Qs) ranks and fastest times across Math, Geography, Language, Study & Other.`
-      : `See ${playerName}'s global leaderboard ranks and best scores across Math, Geography, Language, Study & Other.`;
+    const typedSuffix = modeIsTyped ? ' (Typed)' : '';
+    ogTitle = modeIsAll
+      ? `${playerName}'s Time Attack${typedSuffix} Ranks — 1-Minute Quiz`
+      : `${playerName}'s Ranks & Scores${typedSuffix} — 1-Minute Quiz`;
+    ogDesc = modeIsAll
+      ? `See ${playerName}'s global Time Attack (60 Qs)${typedSuffix} ranks and fastest times across Math, Geography, Language, Study & Other.`
+      : `See ${playerName}'s global leaderboard ranks${typedSuffix} and best scores across Math, Geography, Language, Study & Other.`;
     const imgParams = new URLSearchParams();
     imgParams.set('user', userParam);
     if (uParam) imgParams.set('u', uParam);
-    if (modeParam === 'all') imgParams.set('mode', 'all');
+    if (modeParam !== '1min') imgParams.set('mode', modeParam);
     ogImage = `${origin}/api/og?${imgParams.toString()}`;
   } else if (configParam) {
     const cfgLabel = formatConfigId(configParam);
-    if (modeParam === 'all') {
-      ogTitle = `Time Attack (60 Qs) — ${cfgLabel} Leaderboard`;
-      ogDesc = `Compete for the fastest time to answer 60 questions on ${cfgLabel} in 1-Minute Quiz!`;
-      ogImage = `${origin}/api/og?config=${encodeURIComponent(configParam)}&mode=all`;
+    const typedSuffix = modeIsTyped ? ' (Typed)' : '';
+    const modeQuery = modeParam !== '1min' ? `&mode=${encodeURIComponent(modeParam)}` : '';
+    if (modeIsAll) {
+      ogTitle = `Time Attack (60 Qs)${typedSuffix} — ${cfgLabel} Leaderboard`;
+      ogDesc = `Compete for the fastest time to answer 60 questions on ${cfgLabel}${typedSuffix} in 1-Minute Quiz!`;
+      ogImage = `${origin}/api/og?config=${encodeURIComponent(configParam)}${modeQuery}`;
     } else {
-      ogTitle = `1-Minute Quiz — ${cfgLabel} Leaderboard`;
-      ogDesc = `Compete on the ${cfgLabel} 60-second global leaderboard in 1-Minute Quiz!`;
-      ogImage = `${origin}/api/og?config=${encodeURIComponent(configParam)}`;
+      ogTitle = `1-Minute Quiz${typedSuffix} — ${cfgLabel} Leaderboard`;
+      ogDesc = `Compete on the ${cfgLabel} 60-second${typedSuffix} global leaderboard in 1-Minute Quiz!`;
+      ogImage = `${origin}/api/og?config=${encodeURIComponent(configParam)}${modeQuery}`;
     }
   }
 

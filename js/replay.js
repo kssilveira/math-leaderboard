@@ -94,11 +94,15 @@ function decodeCompactQuestionsList(compactList, targetConfigId = activeConfigId
 
 function encodeReplayParam(session) {
   const cfgId = session.configId || activeConfigId;
-  const isAll = session.mode === 'all';
+  const mode = typeof normalizeGameMode === 'function'
+    ? normalizeGameMode(session.mode)
+    : (session.mode === 'all' ? 'all' : '1min');
+  const isAll = isAllMode(mode);
   const payload = {
     u: session.username || 'Player',
     c: cfgId,
-    ...(isAll ? { m: 'all', n: session.targetCount || session.right || 0 } : {}),
+    ...(mode !== '1min' ? { m: mode } : {}),
+    ...(isAll ? { n: session.targetCount || session.right || 0 } : {}),
     s: typeof session.score === 'number' ? session.score : 0,
     r: typeof session.right === 'number' ? session.right : 0,
     w: typeof session.wrong === 'number' ? session.wrong : 0,
@@ -143,15 +147,18 @@ async function decodeReplayParam(encoded) {
     if (typeof ensureStudyConfigLoaded === "function") {
       await ensureStudyConfigLoaded(cfgId);
     }
-    const mode = payload.m === 'all' ? 'all' : '1min';
+    const mode = typeof normalizeGameMode === 'function'
+      ? normalizeGameMode(payload.m)
+      : (payload.m === 'all' ? 'all' : '1min');
+    const modeIsAll = isAllMode(mode);
     const questions = decodeCompactQuestionsList(payload.q, cfgId);
-    const targetCount = mode === 'all'
+    const targetCount = modeIsAll
       ? (Number(payload.n || payload.r || questions.filter(q => q.right > 0).length) || 0)
       : undefined;
     let opponent = null;
     if (payload.o && Array.isArray(payload.o.q) && payload.o.q.length > 0) {
       const oppQuestions = decodeCompactQuestionsList(payload.o.q, cfgId);
-      const oppTargetCount = mode === 'all'
+      const oppTargetCount = modeIsAll
         ? (Number(payload.o.n || payload.o.r || oppQuestions.filter(q => q.right > 0).length) || 0)
         : undefined;
       opponent = {
@@ -238,9 +245,10 @@ async function copyReplayLink(session, btnEl) {
 async function copyConfigLink(configId, btnEl, mode = activeGameMode) {
   const cfgId = configId || activeConfigId;
   if (!cfgId) return;
+  const resolvedMode = typeof normalizeGameMode === 'function' ? normalizeGameMode(mode) : (mode === 'all' ? 'all' : '1min');
   const params = new URLSearchParams();
   params.set('config', cfgId);
-  if (mode === 'all') params.set('mode', 'all');
+  if (resolvedMode !== '1min') params.set('mode', resolvedMode);
   const url = `${getShareBaseUrl()}?${params.toString()}`;
   await copyUrlWithFeedback(url, btnEl);
 }
@@ -249,13 +257,14 @@ async function copyUserPageLink(targetUserId, targetUsername, btnEl, mode = null
   const uId = targetUserId || viewedUserId || userId;
   if (!uId) return;
   const uName = targetUsername || resolveUsernameForUserId(uId, username);
-  const resolvedMode = mode === 'all' || mode === '1min'
+  const rawMode = mode
     ? mode
     : (userView && userView.classList.contains('active') ? userPageMode : activeGameMode);
+  const resolvedMode = typeof normalizeGameMode === 'function' ? normalizeGameMode(rawMode) : (rawMode === 'all' ? 'all' : '1min');
   const params = new URLSearchParams();
   params.set('user', uId);
   if (uName) params.set('u', uName);
-  if (resolvedMode === 'all') params.set('mode', 'all');
+  if (resolvedMode !== '1min') params.set('mode', resolvedMode);
   const url = `${getShareBaseUrl()}?${params.toString()}`;
   await copyUrlWithFeedback(url, btnEl);
 }
@@ -267,11 +276,21 @@ async function checkUrlReplayOnLoad() {
   const configParam = params.get('config');
   const userParam = params.get('user');
   const rawModeParam = params.get('mode');
-  const modeParam = rawModeParam === 'all' ? 'all' : (rawModeParam === '1min' ? '1min' : null);
+  const modeParam = (
+    rawModeParam === 'all' ||
+    rawModeParam === '1min' ||
+    rawModeParam === '1min_type' ||
+    rawModeParam === 'all_type'
+  )
+    ? rawModeParam
+    : null;
 
   if (modeParam && !replayParam && !userParam) {
-    activeGameMode = modeParam;
-    localStorage.setItem(STORAGE_KEYS.activeGameMode, activeGameMode);
+    activeTimingMode = getTimingMode(modeParam);
+    activeInputMode = getInputMode(modeParam);
+    localStorage.setItem(STORAGE_KEYS.activeGameMode, activeTimingMode);
+    localStorage.setItem(STORAGE_KEYS.activeInputMode, activeInputMode);
+    if (typeof syncActiveGameMode === 'function') syncActiveGameMode();
     if (typeof sortConfigsByLeaderboardSize === 'function') {
       sortConfigsByLeaderboardSize();
     }
@@ -285,6 +304,7 @@ async function checkUrlReplayOnLoad() {
       leaderboardPage = 1;
       localStorage.setItem(STORAGE_KEYS.activeCategory, activeCategory);
       localStorage.setItem(STORAGE_KEYS.activeConfigId, activeConfigId);
+      if (typeof syncActiveGameMode === 'function') syncActiveGameMode(targetCfg);
       renderConfigsUI();
       renderLeaderboard();
       renderReview();
@@ -314,9 +334,13 @@ async function checkUrlReplayOnLoad() {
   hasHandledInitialUrlReplay = true;
   const decoded = await decodeReplayParam(replayParam);
   if (decoded) {
-    if (decoded.mode === 'all' || decoded.mode === '1min') {
-      activeGameMode = decoded.mode;
-      localStorage.setItem(STORAGE_KEYS.activeGameMode, activeGameMode);
+    if (decoded.mode) {
+      const normDecodedMode = normalizeGameMode(decoded.mode);
+      activeTimingMode = getTimingMode(normDecodedMode);
+      activeInputMode = getInputMode(normDecodedMode);
+      localStorage.setItem(STORAGE_KEYS.activeGameMode, activeTimingMode);
+      localStorage.setItem(STORAGE_KEYS.activeInputMode, activeInputMode);
+      if (typeof syncActiveGameMode === 'function') syncActiveGameMode();
       if (typeof sortConfigsByLeaderboardSize === 'function') {
         sortConfigsByLeaderboardSize();
       }
@@ -324,6 +348,7 @@ async function checkUrlReplayOnLoad() {
     if (decoded.configId && configs.some(c => c.id === decoded.configId)) {
       activeConfigId = decoded.configId;
       localStorage.setItem(STORAGE_KEYS.activeConfigId, activeConfigId);
+      if (typeof syncActiveGameMode === 'function') syncActiveGameMode();
       renderConfigsUI();
       renderLeaderboard();
       renderReview();
@@ -335,20 +360,21 @@ async function checkUrlReplayOnLoad() {
 function buildReplayTimeline(session, targetConfigId = activeConfigId) {
   const cfgId = (session && session.configId) || targetConfigId;
   const questions = (session.questions || []).map(q => normalizeQuestionRecord(q, cfgId));
-  const isAll = Boolean(session && session.mode === 'all');
+  const isAll = Boolean(session && isAllMode(session.mode));
   const rawTotalMs = questions.reduce((sum, q) => sum + Math.max(150, q.durationMs || 800), 0);
-  const wrongSegCount = isAll
-    ? questions.reduce((sum, q) => sum + ((q.wrong > 0 && q.right === 0) ? 1 : 0), 0)
+  const totalWrong = isAll
+    ? questions.reduce((sum, q) => sum + (q.wrong || 0), 0)
     : 0;
   const extraTotalMs = isAll && typeof session.durationMs === 'number' && session.durationMs > rawTotalMs
     ? (session.durationMs - rawTotalMs)
     : 0;
-  const perWrongExtraMs = wrongSegCount > 0 ? Math.round(extraTotalMs / wrongSegCount) : 0;
 
   let cursorMs = 0;
   const segments = questions.map((q, index) => {
     const rawDur = Math.max(150, q.durationMs || 800);
-    const extraMs = (isAll && q.wrong > 0 && q.right === 0) ? perWrongExtraMs : 0;
+    const extraMs = (isAll && totalWrong > 0 && (q.wrong || 0) > 0)
+      ? Math.round((extraTotalMs * (q.wrong || 0)) / totalWrong)
+      : 0;
     const dur = rawDur + extraMs;
     const startMs = cursorMs;
     const endMs = startMs + dur;
@@ -363,7 +389,7 @@ function buildReplayTimeline(session, targetConfigId = activeConfigId) {
       const triggerMs = startMs + Math.round(((attIdx + 1) / (k + 0.15)) * rawDur);
       const clearMs = att.isRight
         ? endMs
-        : (extraMs > 0
+        : (extraMs > 0 && q.right === 0
             ? Math.max(triggerMs + 120, endMs - 20)
             : Math.min(endMs - 20, triggerMs + Math.max(120, Math.round((rawDur / (k + 1)) * 0.6))));
       return {
@@ -422,7 +448,7 @@ function renderReplayRaceChart(timeline, opponentTimeline, session) {
   }
 
   replayRaceChartWrap.classList.remove('hidden');
-  const isAll = Boolean(session && session.mode === 'all');
+  const isAll = Boolean(session && isAllMode(session.mode));
   const p1Name = session.username || 'Player';
   const p2Name = session.opponent.username || 'Opponent';
   if (replayChartP1Name) replayChartP1Name.textContent = p1Name;
@@ -523,7 +549,7 @@ function updateReplayRaceChartPlayhead(clampedMs, myScore, oppScore) {
     p2DotEl.setAttribute('cy', y2);
   }
   if (replayChartLive) {
-    const isAll = Boolean(replaySessionData.session && replaySessionData.session.mode === 'all');
+    const isAll = Boolean(replaySessionData.session && isAllMode(replaySessionData.session.mode));
     const timeStr = isAll ? formatDurationMs(clampedMs) : `${Math.floor(clampedMs / 1000)}s`;
     const diffStr = diff > 0 ? `+${diff}` : diff < 0 ? `−${Math.abs(diff)}` : '0';
     replayChartLive.textContent = `${timeStr} · ${myScore}–${oppScore} (Δ ${diffStr})`;
@@ -629,7 +655,7 @@ function renderReplayStateAt(elapsedMs) {
     }
   }
 
-  const isAll = Boolean(replaySessionData.session && replaySessionData.session.mode === 'all');
+  const isAll = Boolean(replaySessionData.session && isAllMode(replaySessionData.session.mode));
   rightCount = rCount;
   wrongCount = wCount;
   const totalSec = Math.round(Math.max(GAME_DURATION_SECONDS * 1000, totalDurationMs) / 1000);
@@ -783,6 +809,7 @@ async function startReplay(session) {
 
   const activeCfg = getActiveConfig();
   const isQuiz = isQuizConfig(activeCfg);
+  const isTyped = isQuiz && isTypedMode(session.mode);
   const timeline = buildReplayTimeline(session, activeConfigId);
   const hasOpponent = Boolean(
     session.opponent && Array.isArray(session.opponent.questions) && session.opponent.questions.length > 0
@@ -800,14 +827,17 @@ async function startReplay(session) {
 
   if (questionLastPerf) questionLastPerf.classList.add('hidden');
   keypad.classList.add('hidden');
+  if (quizKeyboardEl) quizKeyboardEl.classList.add('hidden');
+  if (typedAnswerBar) typedAnswerBar.classList.toggle('hidden', !isTyped);
   if (quizChoicesEl) {
-    quizChoicesEl.classList.toggle('replay-compact', isQuiz);
-    quizChoicesEl.classList.toggle('hidden', !isQuiz);
+    quizChoicesEl.classList.toggle('replay-compact', isQuiz && !isTyped);
+    quizChoicesEl.classList.toggle('hidden', !isQuiz || isTyped);
   }
   if (raceHudBar) raceHudBar.classList.toggle('hidden', !hasOpponent);
   if (raceOppEq) raceOppEq.classList.toggle('hidden', !hasOpponent);
   if (replayResultBanner) {
-    const isAll = session.mode === 'all';
+    const isAll = isAllMode(session.mode);
+    const typedSuffix = isTyped ? ' · Typed' : '';
     const playerName = session.username || 'Player';
     const rightVal = typeof session.right === 'number' ? session.right : 0;
     const wrongVal = typeof session.wrong === 'number' ? session.wrong : 0;
@@ -825,11 +855,11 @@ async function startReplay(session) {
         replayResultBanner.classList.toggle('new-high-score', diffMs < 0);
         if (replayBannerLabel) {
           if (diffMs < 0) {
-            replayBannerLabel.textContent = `🏆 ${playerName} beat ${oppName} by ${formatDurationMs(-diffMs)}! · Not Ranked`;
+            replayBannerLabel.textContent = `🏆 ${playerName} beat ${oppName} by ${formatDurationMs(-diffMs)}!${typedSuffix} · Not Ranked`;
           } else if (diffMs === 0) {
-            replayBannerLabel.textContent = `🤝 ${playerName} tied with ${oppName}! · Not Ranked`;
+            replayBannerLabel.textContent = `🤝 ${playerName} tied with ${oppName}!${typedSuffix} · Not Ranked`;
           } else {
-            replayBannerLabel.textContent = `⚔️ ${playerName} vs ${oppName} (+${formatDurationMs(diffMs)}) · Not Ranked`;
+            replayBannerLabel.textContent = `⚔️ ${playerName} vs ${oppName} (+${formatDurationMs(diffMs)})${typedSuffix} · Not Ranked`;
           }
         }
         if (replayBannerValue) replayBannerValue.textContent = formatDurationMs(session.durationMs);
@@ -843,11 +873,11 @@ async function startReplay(session) {
         replayResultBanner.classList.toggle('new-high-score', diff > 0);
         if (replayBannerLabel) {
           if (diff > 0) {
-            replayBannerLabel.textContent = `🏆 ${playerName} beat ${oppName}! (${diffStr}) · Not Ranked`;
+            replayBannerLabel.textContent = `🏆 ${playerName} beat ${oppName}! (${diffStr})${typedSuffix} · Not Ranked`;
           } else if (diff === 0) {
-            replayBannerLabel.textContent = `🤝 ${playerName} tied with ${oppName}! · Not Ranked`;
+            replayBannerLabel.textContent = `🤝 ${playerName} tied with ${oppName}!${typedSuffix} · Not Ranked`;
           } else {
-            replayBannerLabel.textContent = `⚔️ ${playerName} vs ${oppName} (${diffStr}) · Not Ranked`;
+            replayBannerLabel.textContent = `⚔️ ${playerName} vs ${oppName} (${diffStr})${typedSuffix} · Not Ranked`;
           }
         }
         if (replayBannerValue) replayBannerValue.textContent = scoreVal;
@@ -857,23 +887,23 @@ async function startReplay(session) {
       }
     } else if (isAll) {
       replayResultBanner.classList.remove('new-high-score');
-      if (replayBannerLabel) replayBannerLabel.textContent = `${playerName}'s Time`;
+      if (replayBannerLabel) replayBannerLabel.textContent = `${playerName}'s Time${typedSuffix}`;
       if (replayBannerValue) replayBannerValue.textContent = formatDurationMs(session.durationMs);
       if (replayBannerDetail) replayBannerDetail.textContent = `${rightVal}/${targetCount} right · ${wrongVal} wrong`;
     } else {
       replayResultBanner.classList.remove('new-high-score');
-      if (replayBannerLabel) replayBannerLabel.textContent = `${playerName}'s Score`;
+      if (replayBannerLabel) replayBannerLabel.textContent = `${playerName}'s Score${typedSuffix}`;
       if (replayBannerValue) replayBannerValue.textContent = scoreVal;
       if (replayBannerDetail) replayBannerDetail.textContent = `${rightVal} right · ${wrongVal} wrong`;
     }
     replayResultBanner.classList.remove('hidden');
   }
   if (replayPlayBtn) {
-    if (session.mode === 'all') {
-      const targetN = getAllModeTargetCount(activeCfg, ALL_MODE_MAX_QUESTIONS);
-      replayPlayBtn.textContent = `Play ${targetN || ALL_MODE_MAX_QUESTIONS}-Question Game`;
+    if (isAllMode(session.mode)) {
+      const targetN = getAllModeTargetCount(activeCfg, ALL_MODE_MAX_QUESTIONS) || ALL_MODE_MAX_QUESTIONS;
+      replayPlayBtn.textContent = isTyped ? `Play ${targetN} Qs (Typed)` : `Play ${targetN}-Question Game`;
     } else {
-      replayPlayBtn.textContent = 'Play 1-Minute Game';
+      replayPlayBtn.textContent = isTyped ? 'Play 1-Min (Typed)' : 'Play 1-Minute Game';
     }
     replayPlayBtn.classList.remove('hidden');
   }
@@ -881,11 +911,11 @@ async function startReplay(session) {
   if (replayTitle) {
     if (hasOpponent) {
       const oppName = session.opponent.username || 'Opponent';
-      replayTitle.textContent = session.mode === 'all'
+      replayTitle.textContent = isAllMode(session.mode)
         ? `Replay: ⚔️ ${session.username || 'Player'} (${formatDurationMs(session.durationMs)}) vs ${oppName} (${formatDurationMs(session.opponent.durationMs)})`
         : `Replay: ⚔️ ${session.username || 'Player'} (${session.score}) vs ${oppName} (${session.opponent.score})`;
     } else {
-      replayTitle.textContent = session.mode === 'all'
+      replayTitle.textContent = isAllMode(session.mode)
         ? `Replay: ${session.username || 'Player'} (${formatDurationMs(session.durationMs)})`
         : `Replay: ${session.username || 'Player'} (Score ${session.score})`;
     }
@@ -893,7 +923,7 @@ async function startReplay(session) {
   if (replayPauseBtn) replayPauseBtn.textContent = '⏸ Pause';
   if (replaySpeedBtn) replaySpeedBtn.textContent = `${replaySpeed}× Speed`;
   if (gameLandscapeBtn) gameLandscapeBtn.classList.add('hidden');
-  gameView.classList.remove('is-quiz-mode', 'is-math-mode', 'is-race-mode');
+  gameView.classList.remove('is-quiz-mode', 'is-typed-mode', 'is-math-mode', 'is-race-mode');
   applyGameplayOrientation();
   quitBtn.textContent = 'Exit Replay';
 
@@ -927,6 +957,8 @@ function stopReplay(returnHome = true) {
   if (replayPlayBtn) replayPlayBtn.classList.add('hidden');
   if (replayPanel) replayPanel.classList.add('hidden');
   keypad.classList.remove('hidden');
+  if (quizKeyboardEl) quizKeyboardEl.classList.add('hidden');
+  if (typedAnswerBar) typedAnswerBar.classList.add('hidden');
   if (quizChoicesEl) {
     quizChoicesEl.classList.remove('replay-compact');
     quizChoicesEl.classList.add('hidden');

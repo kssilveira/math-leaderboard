@@ -23,7 +23,7 @@ function formatQuestionForReviewHtml(rawQ, targetConfigId = activeConfigId) {
 
 function renderHistoryChart(sessions, mode = '1min') {
   if (!historyChart) return;
-  const isAll = mode === 'all';
+  const isAll = isAllMode(mode);
   if (chartLegendPrimary) chartLegendPrimary.textContent = isAll ? 'Time (s)' : 'Score';
   if (chartLegendSecondaryWrap) chartLegendSecondaryWrap.classList.toggle('hidden', isAll);
   if (chartLegendBest) chartLegendBest.textContent = isAll ? 'Best (s)' : 'Best';
@@ -150,14 +150,14 @@ function updateReviewCollapseUI() {
 }
 
 function renderReview() {
-  const mode = (typeof activeGameMode !== 'undefined' && activeGameMode === 'all') ? 'all' : '1min';
+  const mode = typeof activeGameMode !== 'undefined' ? normalizeGameMode(activeGameMode) : '1min';
   const map = getGameHistoryMap();
   const key = typeof getHistoryBucketKey === 'function'
     ? getHistoryBucketKey(userId, activeConfigId, mode)
     : `${userId}__${activeConfigId}`;
   const sessions = map[key];
   const lastSession = Array.isArray(sessions) && sessions.length > 0 ? sessions[0] : null;
-  const trackedQuestions = getTrackedQuestions(userId, activeConfigId);
+  const trackedQuestions = getTrackedQuestions(userId, activeConfigId, mode);
 
   if (practiceBtn) {
     practiceBtn.classList.toggle('hidden', trackedQuestions.length === 0);
@@ -192,7 +192,7 @@ function renderReview() {
   } else if (lastQuestions.length > 0) {
     const totalQMs = lastQuestions.reduce((sum, q) => sum + (q.durationMs || 0), 0);
     const avgSec = (totalQMs / lastQuestions.length / 1000).toFixed(1);
-    if (mode === 'all' && typeof lastSession.durationMs === 'number') {
+    if (isAllMode(mode) && typeof lastSession.durationMs === 'number') {
       const targetN = lastSession.targetCount || lastSession.right;
       reviewSummaryBadge.textContent = `${formatDurationMs(lastSession.durationMs)} · ${lastSession.right}/${targetN} right · ${lastSession.wrong} wrong`;
     } else {

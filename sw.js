@@ -1,4 +1,4 @@
-const CACHE_NAME = 'math-leaderboard-v101';
+const CACHE_NAME = 'math-leaderboard-v102';
 const STUDY_DATA_CACHE = 'math-leaderboard-study-data-v1';
 const GEO_FLAGS_CACHE = 'math-leaderboard-geo-flags-v1';
 const APP_SHELL = [
@@ -15,6 +15,7 @@ const APP_SHELL = [
   './js/geo-maps.js',
   './js/quiz-data.js',
   './js/quiz-engine.js',
+  './js/typed-input.js',
   './js/audio-speech.js',
   './js/storage.js',
   './js/leaderboard.js',

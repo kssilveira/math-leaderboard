@@ -1,32 +1,106 @@
 // --- Firebase Realtime Database Sync, Protected Writes & Replay Fetching ---
 
+function getFirebaseModeConfig(mode = activeGameMode) {
+  const m = normalizeGameMode(mode);
+  if (m === 'all_type') {
+    return {
+      mode: 'all_type',
+      isAll: true,
+      isTyped: true,
+      boardRoot: 'typedTimeLeaderboards',
+      replayRoot: 'typedTimeReplays',
+      getBoardsMap: () => typedTimeLeaderboardsMap,
+      setBoardsMap: (v) => {
+        typedTimeLeaderboardsMap = v;
+      },
+      syncMap: typedTimeConfigSyncTimestamps,
+      replayCache: typedTimeReplayCacheMap,
+      isSupported: () => firebaseTypedTimeLeaderboardsSupported,
+      markUnsupported: () => {
+        firebaseTypedTimeLeaderboardsSupported = false;
+      }
+    };
+  }
+  if (m === '1min_type') {
+    return {
+      mode: '1min_type',
+      isAll: false,
+      isTyped: true,
+      boardRoot: 'typedLeaderboards',
+      replayRoot: 'typedReplays',
+      getBoardsMap: () => typedLeaderboardsMap,
+      setBoardsMap: (v) => {
+        typedLeaderboardsMap = v;
+      },
+      syncMap: typedConfigSyncTimestamps,
+      replayCache: typedReplayCacheMap,
+      isSupported: () => firebaseTypedLeaderboardsSupported,
+      markUnsupported: () => {
+        firebaseTypedLeaderboardsSupported = false;
+      }
+    };
+  }
+  if (m === 'all') {
+    return {
+      mode: 'all',
+      isAll: true,
+      isTyped: false,
+      boardRoot: 'timeLeaderboards',
+      replayRoot: 'timeReplays',
+      getBoardsMap: () => timeLeaderboardsMap,
+      setBoardsMap: (v) => {
+        timeLeaderboardsMap = v;
+      },
+      syncMap: timeConfigSyncTimestamps,
+      replayCache: timeReplayCacheMap,
+      isSupported: () => firebaseTimeLeaderboardsSupported,
+      markUnsupported: () => {
+        firebaseTimeLeaderboardsSupported = false;
+      }
+    };
+  }
+  return {
+    mode: '1min',
+    isAll: false,
+    isTyped: false,
+    boardRoot: 'leaderboards',
+    replayRoot: 'replays',
+    getBoardsMap: () => leaderboardsMap,
+    setBoardsMap: (v) => {
+      leaderboardsMap = v;
+    },
+    syncMap: configSyncTimestamps,
+    replayCache: replayCacheMap,
+    isSupported: () => true,
+    markUnsupported: () => {}
+  };
+}
+
 async function refreshSingleConfigLeaderboard(configId, force = false, mode = activeGameMode) {
   if (!configId) return;
-  const resolvedMode = mode === 'all' ? 'all' : '1min';
-  if (resolvedMode === 'all' && !firebaseTimeLeaderboardsSupported) return;
-  const syncMap = resolvedMode === 'all' ? timeConfigSyncTimestamps : configSyncTimestamps;
-  const lastAt = Math.max(lastFullSyncAt, syncMap.get(configId) || 0);
+  const mc = getFirebaseModeConfig(mode);
+  if (!mc.isSupported()) return;
+  const lastAt = Math.max(lastFullSyncAt, mc.syncMap.get(configId) || 0);
   if (!force && Date.now() - lastAt < CONFIG_REFRESH_TTL_MS) return;
 
-  const path = resolvedMode === 'all' ? 'timeLeaderboards' : 'leaderboards';
-  const targetMap = resolvedMode === 'all' ? timeLeaderboardsMap : leaderboardsMap;
+  const targetMap = mc.getBoardsMap();
 
   try {
-    const res = await fetch(`${FIREBASE_DB_URL}/${path}/${encodeURIComponent(configId)}.json`);
-    if (res && (res.status === 401 || res.status === 403) && resolvedMode === 'all') {
-      firebaseTimeLeaderboardsSupported = false;
+    const res = await fetch(`${FIREBASE_DB_URL}/${mc.boardRoot}/${encodeURIComponent(configId)}.json`);
+    if (res && (res.status === 401 || res.status === 403) && mc.mode !== '1min') {
+      mc.markUnsupported();
       return;
     }
     if (!res.ok) return;
     const boardData = await res.json();
-    syncMap.set(configId, Date.now());
+    mc.syncMap.set(configId, Date.now());
     if (boardData && typeof boardData === 'object') {
       targetMap[configId] = boardData;
     } else {
       delete targetMap[configId];
     }
-    invalidateRankedLeaderboardCache(configId, resolvedMode);
-    if (activeConfigId === configId && activeGameMode === resolvedMode) {
+    invalidateRankedLeaderboardCache(configId, mc.mode);
+    if (activeConfigId === configId && normalizeGameMode(activeGameMode) === mc.mode) {
       sortConfigsByLeaderboardSize();
       renderConfigsUI();
       renderLeaderboard();
@@ -82,7 +156,8 @@ function isPlausibleTimeSession(durationMs, sessionData) {
   if (typeof sessionData.right === 'number' && sessionData.right !== targetCount) return false;
   const wrong = typeof sessionData.wrong === 'number' ? sessionData.wrong : 0;
   if (wrong < 0 || wrong > 500) return false;
-  const minExpectedDurationMs = targetCount * minAvgMs + wrong * (minAvgMs + wrongPenaltyMs);
+  const perWrongMinMs = isTypedMode(sessionData.mode) ? wrongPenaltyMs : (minAvgMs + wrongPenaltyMs);
+  const minExpectedDurationMs = targetCount * minAvgMs + wrong * perWrongMinMs;
   if (durationMs < minExpectedDurationMs) return false;
   const qs = Array.isArray(sessionData.questions)
     ? sessionData.questions
@@ -141,36 +216,35 @@ async function syncFromFirebase() {
     const configsPromise = fetch(`${FIREBASE_DB_URL}/configs.json`);
     const leaderboardsPromise = fetch(`${FIREBASE_DB_URL}/leaderboards.json`);
     const timeLeaderboardsPromise = fetch(`${FIREBASE_DB_URL}/timeLeaderboards.json`).catch(() => null);
+    const typedLeaderboardsPromise = fetch(`${FIREBASE_DB_URL}/typedLeaderboards.json`).catch(() => null);
+    const typedTimeLeaderboardsPromise = fetch(`${FIREBASE_DB_URL}/typedTimeLeaderboards.json`).catch(() => null);
     let fullSyncApplied = false;
 
     if (!urlUserParam && !urlReplayParam && activeConfigId) {
       const initialConfigId = activeConfigId;
-      const initialMode = activeGameMode === 'all' ? 'all' : '1min';
-      const initialPath = initialMode === 'all' ? 'timeLeaderboards' : 'leaderboards';
-      fetch(`${FIREBASE_DB_URL}/${initialPath}/${encodeURIComponent(initialConfigId)}.json`)
-        .then((res) => (res && res.ok ? res.json() : null))
-        .then((boardData) => {
-          if (fullSyncApplied || !boardData || typeof boardData !== 'object') return;
-          if (initialMode === 'all') {
-            timeLeaderboardsMap[initialConfigId] = boardData;
-            invalidateRankedLeaderboardCache(initialConfigId, 'all');
-            timeConfigSyncTimestamps.set(initialConfigId, Date.now());
-          } else {
-            leaderboardsMap[initialConfigId] = boardData;
-            invalidateRankedLeaderboardCache(initialConfigId, '1min');
-            configSyncTimestamps.set(initialConfigId, Date.now());
-          }
-          if (activeConfigId === initialConfigId && activeGameMode === initialMode && !isPlaying && !isReplaying) {
-            renderLeaderboard({ skipOverview: true });
-          }
-        })
-        .catch(() => {});
+      const initialMc = getFirebaseModeConfig(activeGameMode);
+      if (initialMc.isSupported()) {
+        fetch(`${FIREBASE_DB_URL}/${initialMc.boardRoot}/${encodeURIComponent(initialConfigId)}.json`)
+          .then((res) => (res && res.ok ? res.json() : null))
+          .then((boardData) => {
+            if (fullSyncApplied || !boardData || typeof boardData !== 'object') return;
+            initialMc.getBoardsMap()[initialConfigId] = boardData;
+            invalidateRankedLeaderboardCache(initialConfigId, initialMc.mode);
+            initialMc.syncMap.set(initialConfigId, Date.now());
+            if (activeConfigId === initialConfigId && normalizeGameMode(activeGameMode) === initialMc.mode && !isPlaying && !isReplaying) {
+              renderLeaderboard({ skipOverview: true });
+            }
+          })
+          .catch(() => {});
+      }
     }
 
-    const [configsRes, leaderboardsRes, timeLeaderboardsRes] = await Promise.all([
+    const [configsRes, leaderboardsRes, timeLeaderboardsRes, typedLeaderboardsRes, typedTimeLeaderboardsRes] = await Promise.all([
       configsPromise,
       leaderboardsPromise,
-      timeLeaderboardsPromise
+      timeLeaderboardsPromise,
+      typedLeaderboardsPromise,
+      typedTimeLeaderboardsPromise
     ]);
 
     const cloudConfigs = configsRes.ok ? await configsRes.json() : null;
@@ -181,88 +255,113 @@ async function syncFromFirebase() {
     const cloudTimeLeaderboards = timeLeaderboardsRes && timeLeaderboardsRes.ok
       ? await timeLeaderboardsRes.json()
       : null;
+    if (typedLeaderboardsRes && (typedLeaderboardsRes.status === 401 || typedLeaderboardsRes.status === 403)) {
+      firebaseTypedLeaderboardsSupported = false;
+    }
+    const cloudTypedLeaderboards = typedLeaderboardsRes && typedLeaderboardsRes.ok
+      ? await typedLeaderboardsRes.json()
+      : null;
+    if (typedTimeLeaderboardsRes && (typedTimeLeaderboardsRes.status === 401 || typedTimeLeaderboardsRes.status === 403)) {
+      firebaseTypedTimeLeaderboardsSupported = false;
+    }
+    const cloudTypedTimeLeaderboards = typedTimeLeaderboardsRes && typedTimeLeaderboardsRes.ok
+      ? await typedTimeLeaderboardsRes.json()
+      : null;
 
-    const mergedLeaderboards = {};
-    if (cloudLeaderboards && typeof cloudLeaderboards === 'object') {
-      Object.entries(cloudLeaderboards).forEach(([rawCfgId, boardObj]) => {
+    const mergeScoreBoards = (cloudBoards, localBoards, localUserIds) => {
+      const merged = {};
+      if (cloudBoards && typeof cloudBoards === 'object') {
+        Object.entries(cloudBoards).forEach(([rawCfgId, boardObj]) => {
+          if (!boardObj || typeof boardObj !== 'object') return;
+          const cfgId = resolveConfigIdAlias(rawCfgId);
+          if (!merged[cfgId]) merged[cfgId] = {};
+          const targetBoard = merged[cfgId];
+          Object.entries(boardObj).forEach(([uId, entry]) => {
+            if (!entry || typeof entry !== 'object') return;
+            const existing = targetBoard[uId];
+            if (
+              !existing ||
+              (typeof entry.score === 'number' &&
+                (typeof existing.score !== 'number' ||
+                  entry.score > existing.score ||
+                  (entry.score === existing.score && (entry.updatedAt || Infinity) < (existing.updatedAt || Infinity))))
+            ) {
+              targetBoard[uId] = entry;
+            }
+          });
+        });
+      }
+      Object.entries(localBoards || {}).forEach(([cfgId, boardObj]) => {
         if (!boardObj || typeof boardObj !== 'object') return;
-        const cfgId = resolveConfigIdAlias(rawCfgId);
-        if (!mergedLeaderboards[cfgId]) mergedLeaderboards[cfgId] = {};
-        const targetBoard = mergedLeaderboards[cfgId];
         Object.entries(boardObj).forEach(([uId, entry]) => {
-          if (!entry || typeof entry !== 'object') return;
-          const existing = targetBoard[uId];
-          if (
-            !existing ||
-            (typeof entry.score === 'number' &&
-              (typeof existing.score !== 'number' ||
-                entry.score > existing.score ||
-                (entry.score === existing.score && (entry.updatedAt || Infinity) < (existing.updatedAt || Infinity))))
-          ) {
-            targetBoard[uId] = entry;
+          if (!localUserIds.has(uId) || !entry || typeof entry.score !== 'number') return;
+          if (!merged[cfgId]) merged[cfgId] = {};
+          const existing = merged[cfgId][uId];
+          if (!existing || typeof existing.score !== 'number' || entry.score > existing.score) {
+            merged[cfgId][uId] = entry;
           }
         });
       });
-    }
+      return merged;
+    };
 
-    const mergedTimeLeaderboards = {};
-    if (cloudTimeLeaderboards && typeof cloudTimeLeaderboards === 'object') {
-      Object.entries(cloudTimeLeaderboards).forEach(([rawCfgId, boardObj]) => {
+    const mergeTimeBoards = (cloudBoards, localBoards, localUserIds) => {
+      const merged = {};
+      if (cloudBoards && typeof cloudBoards === 'object') {
+        Object.entries(cloudBoards).forEach(([rawCfgId, boardObj]) => {
+          if (!boardObj || typeof boardObj !== 'object') return;
+          const cfgId = resolveConfigIdAlias(rawCfgId);
+          if (!merged[cfgId]) merged[cfgId] = {};
+          const targetBoard = merged[cfgId];
+          Object.entries(boardObj).forEach(([uId, entry]) => {
+            if (!entry || typeof entry !== 'object' || typeof entry.durationMs !== 'number' || entry.durationMs <= 0) {
+              return;
+            }
+            const existing = targetBoard[uId];
+            if (
+              !existing ||
+              entry.durationMs < existing.durationMs ||
+              (entry.durationMs === existing.durationMs &&
+                ((entry.wrong || 0) < (existing.wrong || 0) ||
+                  ((entry.wrong || 0) === (existing.wrong || 0) &&
+                    (entry.updatedAt || Infinity) < (existing.updatedAt || Infinity))))
+            ) {
+              targetBoard[uId] = entry;
+            }
+          });
+        });
+      }
+      Object.entries(localBoards || {}).forEach(([cfgId, boardObj]) => {
         if (!boardObj || typeof boardObj !== 'object') return;
-        const cfgId = resolveConfigIdAlias(rawCfgId);
-        if (!mergedTimeLeaderboards[cfgId]) mergedTimeLeaderboards[cfgId] = {};
-        const targetBoard = mergedTimeLeaderboards[cfgId];
         Object.entries(boardObj).forEach(([uId, entry]) => {
-          if (!entry || typeof entry !== 'object' || typeof entry.durationMs !== 'number' || entry.durationMs <= 0) {
-            return;
-          }
-          const existing = targetBoard[uId];
-          if (
-            !existing ||
-            entry.durationMs < existing.durationMs ||
-            (entry.durationMs === existing.durationMs &&
-              ((entry.wrong || 0) < (existing.wrong || 0) ||
-                ((entry.wrong || 0) === (existing.wrong || 0) &&
-                  (entry.updatedAt || Infinity) < (existing.updatedAt || Infinity))))
-          ) {
-            targetBoard[uId] = entry;
+          if (!localUserIds.has(uId) || !entry || typeof entry.durationMs !== 'number' || entry.durationMs <= 0) return;
+          if (!merged[cfgId]) merged[cfgId] = {};
+          const existing = merged[cfgId][uId];
+          if (!existing || isBetterTimeAttackResult(entry.durationMs, entry.wrong || 0, existing)) {
+            merged[cfgId][uId] = entry;
           }
         });
       });
-    }
+      return merged;
+    };
 
-    // Preserve any optimistic local-user entries written while full sync was in flight
     const localUserIds = new Set(users.map((u) => u && u.userId).filter(Boolean));
-    Object.entries(leaderboardsMap).forEach(([cfgId, boardObj]) => {
-      if (!boardObj || typeof boardObj !== 'object') return;
-      Object.entries(boardObj).forEach(([uId, entry]) => {
-        if (!localUserIds.has(uId) || !entry || typeof entry.score !== 'number') return;
-        if (!mergedLeaderboards[cfgId]) mergedLeaderboards[cfgId] = {};
-        const existing = mergedLeaderboards[cfgId][uId];
-        if (!existing || typeof existing.score !== 'number' || entry.score > existing.score) {
-          mergedLeaderboards[cfgId][uId] = entry;
-        }
-      });
-    });
-    Object.entries(timeLeaderboardsMap).forEach(([cfgId, boardObj]) => {
-      if (!boardObj || typeof boardObj !== 'object') return;
-      Object.entries(boardObj).forEach(([uId, entry]) => {
-        if (!localUserIds.has(uId) || !entry || typeof entry.durationMs !== 'number' || entry.durationMs <= 0) return;
-        if (!mergedTimeLeaderboards[cfgId]) mergedTimeLeaderboards[cfgId] = {};
-        const existing = mergedTimeLeaderboards[cfgId][uId];
-        if (!existing || isBetterTimeAttackResult(entry.durationMs, entry.wrong || 0, existing)) {
-          mergedTimeLeaderboards[cfgId][uId] = entry;
-        }
-      });
-    });
+    const mergedLeaderboards = mergeScoreBoards(cloudLeaderboards, leaderboardsMap, localUserIds);
+    const mergedTimeLeaderboards = mergeTimeBoards(cloudTimeLeaderboards, timeLeaderboardsMap, localUserIds);
+    const mergedTypedLeaderboards = mergeScoreBoards(cloudTypedLeaderboards, typedLeaderboardsMap, localUserIds);
+    const mergedTypedTimeLeaderboards = mergeTimeBoards(cloudTypedTimeLeaderboards, typedTimeLeaderboardsMap, localUserIds);
 
     fullSyncApplied = true;
     leaderboardsMap = mergedLeaderboards;
     timeLeaderboardsMap = mergedTimeLeaderboards;
+    typedLeaderboardsMap = mergedTypedLeaderboards;
+    typedTimeLeaderboardsMap = mergedTypedTimeLeaderboards;
     invalidateRankedLeaderboardCache();
     lastFullSyncAt = Date.now();
     configSyncTimestamps.clear();
     timeConfigSyncTimestamps.clear();
+    typedConfigSyncTimestamps.clear();
+    typedTimeConfigSyncTimestamps.clear();
 
     const defaultCfg = createDefaultConfig();
     const byId = new Map();
@@ -359,6 +458,9 @@ async function syncFromFirebase() {
       : (configs.find(c => c.id === savedConfigId) || configs.find(c => !isMiniConfig(c)) || configs[0]);
     activeConfigId = activeCfg.id;
     activeCategory = getConfigCategory(activeCfg);
+    if (typeof syncActiveGameMode === 'function') {
+      syncActiveGameMode(activeCfg);
+    }
 
     if (!isPlaying && !isReplaying) {
       localStorage.setItem(STORAGE_KEYS.activeConfigId, activeConfigId);
@@ -403,7 +505,11 @@ function entryHasReplay(entry) {
   );
 }
 
-async function writeProtectedLeaderboardEntry(cfgId, uId, slimRecord, normalizedQuestions = null) {
+async function writeProtectedLeaderboardEntry(cfgId, uId, slimRecord, normalizedQuestions = null, mode = '1min') {
+  const mc = getFirebaseModeConfig(mode);
+  if (!mc.isSupported()) {
+    return { ok: false, mode: 'split', record: slimRecord };
+  }
   const token = getUserSecret(uId);
   const compactQ = Array.isArray(normalizedQuestions) && normalizedQuestions.length > 0
     ? encodeCompactQuestionsList(normalizedQuestions, cfgId)
@@ -413,21 +519,23 @@ async function writeProtectedLeaderboardEntry(cfgId, uId, slimRecord, normalized
   delete recordToWrite.q;
   if (compactQ.length > 0) {
     recordToWrite.hasReplay = true;
-    replayCacheMap.set(`${cfgId}__${uId}`, compactQ);
+    mc.replayCache.set(`${cfgId}__${uId}`, compactQ);
   }
 
-  if (compactQ.length > 0 && firebaseReplaysPathSupported) {
+  if (mc.isTyped || (compactQ.length > 0 && firebaseReplaysPathSupported)) {
     const splitPayload = {
       [`userSecrets/${uId}`]: {
         token,
         proof: `${token}_${recordToWrite.updatedAt}`
       },
-      [`leaderboards/${cfgId}/${uId}`]: recordToWrite,
-      [`replays/${cfgId}/${uId}`]: {
+      [`${mc.boardRoot}/${cfgId}/${uId}`]: recordToWrite
+    };
+    if (compactQ.length > 0) {
+      splitPayload[`${mc.replayRoot}/${cfgId}/${uId}`] = {
         updatedAt: recordToWrite.updatedAt,
         q: compactQ
-      }
-    };
+      };
+    }
     try {
       const res = await fetch(`${FIREBASE_DB_URL}/.json`, {
         method: 'PATCH',
@@ -439,6 +547,10 @@ async function writeProtectedLeaderboardEntry(cfgId, uId, slimRecord, normalized
         return { ok: true, mode: 'split', record: recordToWrite };
       }
       if (res && (res.status === 401 || res.status === 403)) {
+        if (mc.isTyped) {
+          mc.markUnsupported();
+          return { ok: false, mode: 'split', record: recordToWrite };
+        }
         firebaseReplaysPathSupported = false;
       } else {
         return { ok: false, mode: 'split', record: recordToWrite };
@@ -456,7 +568,7 @@ async function writeProtectedLeaderboardEntry(cfgId, uId, slimRecord, normalized
       token,
       proof: `${token}_${fallbackRecord.updatedAt}`
     },
-    [`leaderboards/${cfgId}/${uId}`]: fallbackRecord
+    [`${mc.boardRoot}/${cfgId}/${uId}`]: fallbackRecord
   };
   try {
     const res = await fetch(`${FIREBASE_DB_URL}/.json`, {
@@ -472,8 +584,9 @@ async function writeProtectedLeaderboardEntry(cfgId, uId, slimRecord, normalized
   return { ok: false, mode: 'inline', record: fallbackRecord };
 }
 
-async function writeProtectedTimeLeaderboardEntry(cfgId, uId, slimRecord, normalizedQuestions = null) {
-  if (!firebaseTimeLeaderboardsSupported) {
+async function writeProtectedTimeLeaderboardEntry(cfgId, uId, slimRecord, normalizedQuestions = null, mode = 'all') {
+  const mc = getFirebaseModeConfig(mode);
+  if (!mc.isSupported()) {
     return { ok: false, mode: 'split', record: slimRecord };
   }
   const token = getUserSecret(uId);
@@ -485,7 +598,7 @@ async function writeProtectedTimeLeaderboardEntry(cfgId, uId, slimRecord, normal
   delete recordToWrite.q;
   if (compactQ.length > 0) {
     recordToWrite.hasReplay = true;
-    timeReplayCacheMap.set(`${cfgId}__${uId}`, compactQ);
+    mc.replayCache.set(`${cfgId}__${uId}`, compactQ);
   }
 
   const splitPayload = {
@@ -493,10 +606,10 @@ async function writeProtectedTimeLeaderboardEntry(cfgId, uId, slimRecord, normal
       token,
       proof: `${token}_${recordToWrite.updatedAt}`
     },
-    [`timeLeaderboards/${cfgId}/${uId}`]: recordToWrite
+    [`${mc.boardRoot}/${cfgId}/${uId}`]: recordToWrite
   };
   if (compactQ.length > 0) {
-    splitPayload[`timeReplays/${cfgId}/${uId}`] = {
+    splitPayload[`${mc.replayRoot}/${cfgId}/${uId}`] = {
       updatedAt: recordToWrite.updatedAt,
       q: compactQ
     };
@@ -513,7 +626,7 @@ async function writeProtectedTimeLeaderboardEntry(cfgId, uId, slimRecord, normal
       return { ok: true, mode: 'split', record: recordToWrite };
     }
     if (res && (res.status === 401 || res.status === 403)) {
-      firebaseTimeLeaderboardsSupported = false;
+      mc.markUnsupported();
     }
   } catch (_) {}
   return { ok: false, mode: 'split', record: recordToWrite };
@@ -551,20 +664,18 @@ async function backfillLocalBestToLeaderboard() {
   const uploadsByUser = new Map();
 
   Object.keys(historyMap).forEach((compKey) => {
-    const sepIdx = compKey.indexOf('__');
-    if (sepIdx <= 0) return;
-    const uId = compKey.slice(0, sepIdx);
-    const rest = compKey.slice(sepIdx + 2);
-    const isAllModeKey = rest.endsWith('__all');
-    const cfgId = isAllModeKey ? rest.slice(0, -5) : rest;
-    if (!uId || !cfgId) return;
+    const parsed = typeof parseHistoryBucketKey === 'function' ? parseHistoryBucketKey(compKey) : null;
+    if (!parsed) return;
+    const { uId, cfgId, mode } = parsed;
+    const mc = getFirebaseModeConfig(mode);
+    if (!mc.isSupported()) return;
+    const boardsMap = mc.getBoardsMap();
 
-    if (isAllModeKey) {
-      if (!firebaseTimeLeaderboardsSupported) return;
-      const bestLocal = getBestLocalSession(uId, cfgId, 'all');
+    if (mc.isAll) {
+      const bestLocal = getBestLocalSession(uId, cfgId, mc.mode);
       if (!bestLocal || !isPlausibleTimeSession(bestLocal.durationMs, bestLocal)) return;
 
-      const existing = timeLeaderboardsMap[cfgId] && timeLeaderboardsMap[cfgId][uId];
+      const existing = boardsMap[cfgId] && boardsMap[cfgId][uId];
       const hasExisting = existing && typeof existing.durationMs === 'number' && existing.durationMs > 0;
       const existingHasReplay = hasExisting && entryHasReplay(existing);
       const localHasQuestions = sessionHasQuestions(bestLocal);
@@ -603,30 +714,30 @@ async function backfillLocalBestToLeaderboard() {
         slimRecord.hasReplay = true;
       }
 
-      if (!timeLeaderboardsMap[cfgId]) {
-        timeLeaderboardsMap[cfgId] = {};
+      if (!boardsMap[cfgId]) {
+        boardsMap[cfgId] = {};
       }
-      timeLeaderboardsMap[cfgId][uId] = slimRecord;
-      invalidateRankedLeaderboardCache(cfgId, 'all');
+      boardsMap[cfgId][uId] = slimRecord;
+      invalidateRankedLeaderboardCache(cfgId, mc.mode);
 
       if (!uploadsByUser.has(uId)) {
         uploadsByUser.set(uId, []);
       }
       uploadsByUser.get(uId).push(async () => {
         await ensureConfigPublishedInFirebase(cfgId);
-        const res = await writeProtectedTimeLeaderboardEntry(cfgId, uId, slimRecord, normalizedQuestions);
+        const res = await writeProtectedTimeLeaderboardEntry(cfgId, uId, slimRecord, normalizedQuestions, mc.mode);
         if (res && res.ok && res.record) {
-          timeLeaderboardsMap[cfgId][uId] = res.record;
-          invalidateRankedLeaderboardCache(cfgId, 'all');
+          boardsMap[cfgId][uId] = res.record;
+          invalidateRankedLeaderboardCache(cfgId, mc.mode);
         }
       });
       return;
     }
 
-    const bestLocal = getBestLocalSession(uId, cfgId, '1min');
+    const bestLocal = getBestLocalSession(uId, cfgId, mc.mode);
     if (!bestLocal || !isPlausibleLeaderboardSession(bestLocal.score, bestLocal)) return;
 
-    const existing = leaderboardsMap[cfgId] && leaderboardsMap[cfgId][uId];
+    const existing = boardsMap[cfgId] && boardsMap[cfgId][uId];
     const hasExisting = existing && typeof existing.score === 'number';
     const existingHasReplay = hasExisting && entryHasReplay(existing);
     const localHasQuestions = sessionHasQuestions(bestLocal);
@@ -660,21 +771,21 @@ async function backfillLocalBestToLeaderboard() {
       slimRecord.hasReplay = true;
     }
 
-    if (!leaderboardsMap[cfgId]) {
-      leaderboardsMap[cfgId] = {};
+    if (!boardsMap[cfgId]) {
+      boardsMap[cfgId] = {};
     }
-    leaderboardsMap[cfgId][uId] = slimRecord;
-    invalidateRankedLeaderboardCache(cfgId);
+    boardsMap[cfgId][uId] = slimRecord;
+    invalidateRankedLeaderboardCache(cfgId, mc.mode);
 
     if (!uploadsByUser.has(uId)) {
       uploadsByUser.set(uId, []);
     }
     uploadsByUser.get(uId).push(async () => {
       await ensureConfigPublishedInFirebase(cfgId);
-      const res = await writeProtectedLeaderboardEntry(cfgId, uId, slimRecord, normalizedQuestions);
+      const res = await writeProtectedLeaderboardEntry(cfgId, uId, slimRecord, normalizedQuestions, mc.mode);
       if (res && res.record) {
-        leaderboardsMap[cfgId][uId] = res.record;
-        invalidateRankedLeaderboardCache(cfgId);
+        boardsMap[cfgId][uId] = res.record;
+        invalidateRankedLeaderboardCache(cfgId, mc.mode);
       }
     });
   });
@@ -690,12 +801,14 @@ async function backfillLocalBestToLeaderboard() {
   return true;
 }
 
-async function submitScoreToLeaderboard(score, sessionData) {
+async function submitScoreToLeaderboard(score, sessionData, mode = activeGameMode) {
   if (!isPlausibleLeaderboardSession(score, sessionData)) {
     return;
   }
+  const mc = getFirebaseModeConfig(mode);
+  const boardsMap = mc.getBoardsMap();
   const configId = activeConfigId;
-  const cachedEntry = leaderboardsMap[configId] && leaderboardsMap[configId][userId];
+  const cachedEntry = boardsMap[configId] && boardsMap[configId][userId];
   const cachedHasReplay = cachedEntry && entryHasReplay(cachedEntry);
 
   // Fast path: score didn't beat cached best and replay is already stored remotely
@@ -707,7 +820,7 @@ async function submitScoreToLeaderboard(score, sessionData) {
   ) {
     lastResult.classList.remove('new-high-score');
     lastScoreLabel.textContent = 'Last Score';
-    refreshSingleConfigLeaderboard(configId, true);
+    refreshSingleConfigLeaderboard(configId, true, mc.mode);
     return;
   }
 
@@ -729,21 +842,28 @@ async function submitScoreToLeaderboard(score, sessionData) {
     };
     if (optimisticQuestions.length > 0) {
       optimisticRecord.hasReplay = true;
-      replayCacheMap.set(`${configId}__${userId}`, encodeCompactQuestionsList(optimisticQuestions, configId));
+      mc.replayCache.set(`${configId}__${userId}`, encodeCompactQuestionsList(optimisticQuestions, configId));
     }
-    if (!leaderboardsMap[configId]) leaderboardsMap[configId] = {};
-    leaderboardsMap[configId][userId] = optimisticRecord;
-    invalidateRankedLeaderboardCache(configId);
+    if (!boardsMap[configId]) boardsMap[configId] = {};
+    boardsMap[configId][userId] = optimisticRecord;
+    invalidateRankedLeaderboardCache(configId, mc.mode);
     sortConfigsByLeaderboardSize();
     renderConfigsUI();
     renderLeaderboard();
   }
 
-  const userUrl = `${FIREBASE_DB_URL}/leaderboards/${encodeURIComponent(configId)}/${encodeURIComponent(userId)}.json`;
+  if (!mc.isSupported()) return;
+
+  const userUrl = `${FIREBASE_DB_URL}/${mc.boardRoot}/${encodeURIComponent(configId)}/${encodeURIComponent(userId)}.json`;
   const [, existingRes] = await Promise.all([
     ensureConfigPublishedInFirebase(configId),
     fetch(userUrl).catch(() => null)
   ]);
+
+  if (existingRes && (existingRes.status === 401 || existingRes.status === 403) && mc.mode !== '1min') {
+    mc.markUnsupported();
+    return;
+  }
 
   const existing = existingRes && existingRes.ok ? await existingRes.json() : null;
   const hasExisting = existing && typeof existing.score === 'number';
@@ -755,7 +875,7 @@ async function submitScoreToLeaderboard(score, sessionData) {
 
   const existingHasReplay = hasExisting && entryHasReplay(existing);
   const useSessionQuestions = isNewHighScore || (score === existing.score && !existingHasReplay);
-  const bestLocal = useSessionQuestions ? null : getBestLocalSession(userId, configId);
+  const bestLocal = useSessionQuestions ? null : getBestLocalSession(userId, configId, mc.mode);
   const sourceSession = useSessionQuestions
     ? sessionData
     : (existingHasReplay ? existing : (bestLocal || sessionData));
@@ -783,23 +903,25 @@ async function submitScoreToLeaderboard(score, sessionData) {
   }
 
   if (isNewHighScore || useSessionQuestions) {
-    const writeRes = await writeProtectedLeaderboardEntry(configId, userId, slimRecord, normalizedQuestions);
-    if (!leaderboardsMap[configId]) leaderboardsMap[configId] = {};
-    leaderboardsMap[configId][userId] = (writeRes && writeRes.record) ? writeRes.record : slimRecord;
-    invalidateRankedLeaderboardCache(configId);
+    const writeRes = await writeProtectedLeaderboardEntry(configId, userId, slimRecord, normalizedQuestions, mc.mode);
+    if (!boardsMap[configId]) boardsMap[configId] = {};
+    boardsMap[configId][userId] = (writeRes && writeRes.record) ? writeRes.record : slimRecord;
+    invalidateRankedLeaderboardCache(configId, mc.mode);
   }
 
-  await refreshSingleConfigLeaderboard(configId, true, '1min');
+  await refreshSingleConfigLeaderboard(configId, true, mc.mode);
 }
 
-async function submitTimeToLeaderboard(durationMs, sessionData) {
+async function submitTimeToLeaderboard(durationMs, sessionData, mode = activeGameMode) {
   if (!isPlausibleTimeSession(durationMs, sessionData)) {
     return;
   }
+  const mc = getFirebaseModeConfig(mode);
+  const boardsMap = mc.getBoardsMap();
   const configId = activeConfigId;
   const targetCount = Number(sessionData.targetCount || sessionData.right || 0);
   const candWrong = typeof sessionData.wrong === 'number' ? sessionData.wrong : wrongCount;
-  const cachedEntry = timeLeaderboardsMap[configId] && timeLeaderboardsMap[configId][userId];
+  const cachedEntry = boardsMap[configId] && boardsMap[configId][userId];
   const cachedHasReplay = cachedEntry && entryHasReplay(cachedEntry);
 
   if (
@@ -811,7 +933,7 @@ async function submitTimeToLeaderboard(durationMs, sessionData) {
   ) {
     lastResult.classList.remove('new-high-score');
     lastScoreLabel.textContent = 'Last Time';
-    refreshSingleConfigLeaderboard(configId, true, 'all');
+    refreshSingleConfigLeaderboard(configId, true, mc.mode);
     return;
   }
 
@@ -830,26 +952,26 @@ async function submitTimeToLeaderboard(durationMs, sessionData) {
     };
     if (optimisticQuestions.length > 0) {
       optimisticRecord.hasReplay = true;
-      timeReplayCacheMap.set(`${configId}__${userId}`, encodeCompactQuestionsList(optimisticQuestions, configId));
+      mc.replayCache.set(`${configId}__${userId}`, encodeCompactQuestionsList(optimisticQuestions, configId));
     }
-    if (!timeLeaderboardsMap[configId]) timeLeaderboardsMap[configId] = {};
-    timeLeaderboardsMap[configId][userId] = optimisticRecord;
-    invalidateRankedLeaderboardCache(configId, 'all');
+    if (!boardsMap[configId]) boardsMap[configId] = {};
+    boardsMap[configId][userId] = optimisticRecord;
+    invalidateRankedLeaderboardCache(configId, mc.mode);
     sortConfigsByLeaderboardSize();
     renderConfigsUI();
     renderLeaderboard();
   }
 
-  if (!firebaseTimeLeaderboardsSupported) return;
+  if (!mc.isSupported()) return;
 
-  const userUrl = `${FIREBASE_DB_URL}/timeLeaderboards/${encodeURIComponent(configId)}/${encodeURIComponent(userId)}.json`;
+  const userUrl = `${FIREBASE_DB_URL}/${mc.boardRoot}/${encodeURIComponent(configId)}/${encodeURIComponent(userId)}.json`;
   const [, existingRes] = await Promise.all([
     ensureConfigPublishedInFirebase(configId),
     fetch(userUrl).catch(() => null)
   ]);
 
   if (existingRes && (existingRes.status === 401 || existingRes.status === 403)) {
-    firebaseTimeLeaderboardsSupported = false;
+    mc.markUnsupported();
     return;
   }
 
@@ -871,7 +993,7 @@ async function submitTimeToLeaderboard(durationMs, sessionData) {
 
   const existingHasReplay = hasExisting && entryHasReplay(existing);
   const useSessionQuestions = isNewBestTime || (durationMs === existing.durationMs && !existingHasReplay);
-  const bestLocal = useSessionQuestions ? null : getBestLocalSession(userId, configId, 'all');
+  const bestLocal = useSessionQuestions ? null : getBestLocalSession(userId, configId, mc.mode);
   const sourceSession = useSessionQuestions
     ? sessionData
     : (existingHasReplay ? existing : (bestLocal || sessionData));
@@ -901,40 +1023,38 @@ async function submitTimeToLeaderboard(durationMs, sessionData) {
   }
 
   if (isNewBestTime || useSessionQuestions) {
-    const writeRes = await writeProtectedTimeLeaderboardEntry(configId, userId, slimRecord, normalizedQuestions);
-    if (!timeLeaderboardsMap[configId]) timeLeaderboardsMap[configId] = {};
-    timeLeaderboardsMap[configId][userId] = (writeRes && writeRes.record) ? writeRes.record : slimRecord;
-    invalidateRankedLeaderboardCache(configId, 'all');
+    const writeRes = await writeProtectedTimeLeaderboardEntry(configId, userId, slimRecord, normalizedQuestions, mc.mode);
+    if (!boardsMap[configId]) boardsMap[configId] = {};
+    boardsMap[configId][userId] = (writeRes && writeRes.record) ? writeRes.record : slimRecord;
+    invalidateRankedLeaderboardCache(configId, mc.mode);
   }
 
-  await refreshSingleConfigLeaderboard(configId, true, 'all');
+  await refreshSingleConfigLeaderboard(configId, true, mc.mode);
 }
 
 async function updateUsernameInFirebase(targetUserId, newUsername) {
-  const configIds = Object.keys(leaderboardsMap);
-  const timeConfigIds = Object.keys(timeLeaderboardsMap);
-  const affected = [];
-  const affectedTime = [];
+  const modeConfigs = ['1min', 'all', '1min_type', 'all_type'].map(m => getFirebaseModeConfig(m));
+  const affectedByMode = [];
   let maxUpdatedAt = Date.now() - 1;
-  for (const cfgId of configIds) {
-    const existing = leaderboardsMap[cfgId] && leaderboardsMap[cfgId][targetUserId];
-    if (existing) {
-      affected.push({ cfgId, existing });
-      if (typeof existing.updatedAt === 'number' && existing.updatedAt > maxUpdatedAt) {
-        maxUpdatedAt = existing.updatedAt;
+
+  modeConfigs.forEach((mc) => {
+    const boardsMap = mc.getBoardsMap();
+    const affected = [];
+    Object.keys(boardsMap).forEach((cfgId) => {
+      const existing = boardsMap[cfgId] && boardsMap[cfgId][targetUserId];
+      if (existing) {
+        affected.push({ cfgId, existing });
+        if (typeof existing.updatedAt === 'number' && existing.updatedAt > maxUpdatedAt) {
+          maxUpdatedAt = existing.updatedAt;
+        }
       }
+    });
+    if (affected.length > 0) {
+      affectedByMode.push({ mc, boardsMap, affected });
     }
-  }
-  for (const cfgId of timeConfigIds) {
-    const existing = timeLeaderboardsMap[cfgId] && timeLeaderboardsMap[cfgId][targetUserId];
-    if (existing) {
-      affectedTime.push({ cfgId, existing });
-      if (typeof existing.updatedAt === 'number' && existing.updatedAt > maxUpdatedAt) {
-        maxUpdatedAt = existing.updatedAt;
-      }
-    }
-  }
-  if (affected.length === 0 && affectedTime.length === 0) return;
+  });
+
+  if (affectedByMode.length === 0) return;
 
   const nextUpdatedAt = maxUpdatedAt + 1;
   const token = getUserSecret(targetUserId);
@@ -945,31 +1065,21 @@ async function updateUsernameInFirebase(targetUserId, newUsername) {
     }
   };
 
-  affected.forEach(({ cfgId, existing }) => {
-    const updatedRecord = {
-      ...existing,
-      userId: targetUserId,
-      username: newUsername,
-      updatedAt: nextUpdatedAt
-    };
-    leaderboardsMap[cfgId][targetUserId] = updatedRecord;
-    invalidateRankedLeaderboardCache(cfgId, '1min');
-    patchBody[`leaderboards/${cfgId}/${targetUserId}`] = updatedRecord;
-  });
-
-  if (firebaseTimeLeaderboardsSupported) {
-    affectedTime.forEach(({ cfgId, existing }) => {
+  affectedByMode.forEach(({ mc, boardsMap, affected }) => {
+    affected.forEach(({ cfgId, existing }) => {
       const updatedRecord = {
         ...existing,
         userId: targetUserId,
         username: newUsername,
         updatedAt: nextUpdatedAt
       };
-      timeLeaderboardsMap[cfgId][targetUserId] = updatedRecord;
-      invalidateRankedLeaderboardCache(cfgId, 'all');
-      patchBody[`timeLeaderboards/${cfgId}/${targetUserId}`] = updatedRecord;
+      boardsMap[cfgId][targetUserId] = updatedRecord;
+      invalidateRankedLeaderboardCache(cfgId, mc.mode);
+      if (mc.isSupported()) {
+        patchBody[`${mc.boardRoot}/${cfgId}/${targetUserId}`] = updatedRecord;
+      }
     });
-  }
+  });
 
   renderLeaderboard();
 
@@ -983,26 +1093,31 @@ async function updateUsernameInFirebase(targetUserId, newUsername) {
       markUserClaimed(targetUserId);
       return;
     }
-    if (res && (res.status === 401 || res.status === 403) && affectedTime.length > 0 && affected.length > 0) {
-      firebaseTimeLeaderboardsSupported = false;
+    if (res && (res.status === 401 || res.status === 403)) {
+      const extraRoots = ['timeLeaderboards/', 'typedLeaderboards/', 'typedTimeLeaderboards/'];
+      let stripped = false;
       Object.keys(patchBody).forEach((k) => {
-        if (k.startsWith('timeLeaderboards/')) delete patchBody[k];
+        if (extraRoots.some(prefix => k.startsWith(prefix))) {
+          delete patchBody[k];
+          stripped = true;
+        }
       });
-      const retryRes = await fetch(`${FIREBASE_DB_URL}/.json`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patchBody)
-      }).catch(() => null);
-      if (retryRes && retryRes.ok) {
-        markUserClaimed(targetUserId);
+      if (stripped && Object.keys(patchBody).length > 1) {
+        const retryRes = await fetch(`${FIREBASE_DB_URL}/.json`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patchBody)
+        }).catch(() => null);
+        if (retryRes && retryRes.ok) {
+          markUserClaimed(targetUserId);
+        }
       }
     }
   } catch (_) {}
 }
 
 async function deleteUserFromFirebase(targetUserId, knownSecret) {
-  const configIds = Object.keys(leaderboardsMap);
-  const timeConfigIds = Object.keys(timeLeaderboardsMap);
+  const modeConfigs = ['1min', 'all', '1min_type', 'all_type'].map(m => getFirebaseModeConfig(m));
   const token = knownSecret || getUserSecret(targetUserId);
   const deleteProof = `${token}_delete_${Date.now()}`;
   const patchBody = {
@@ -1012,29 +1127,22 @@ async function deleteUserFromFirebase(targetUserId, knownSecret) {
     }
   };
   let hasEntries = false;
-  configIds.forEach((cfgId) => {
-    if (leaderboardsMap[cfgId] && leaderboardsMap[cfgId][targetUserId]) {
-      delete leaderboardsMap[cfgId][targetUserId];
-      invalidateRankedLeaderboardCache(cfgId, '1min');
-      replayCacheMap.delete(`${cfgId}__${targetUserId}`);
-      patchBody[`leaderboards/${cfgId}/${targetUserId}`] = null;
-      if (firebaseReplaysPathSupported) {
-        patchBody[`replays/${cfgId}/${targetUserId}`] = null;
+  modeConfigs.forEach((mc) => {
+    const boardsMap = mc.getBoardsMap();
+    Object.keys(boardsMap).forEach((cfgId) => {
+      if (boardsMap[cfgId] && boardsMap[cfgId][targetUserId]) {
+        delete boardsMap[cfgId][targetUserId];
+        invalidateRankedLeaderboardCache(cfgId, mc.mode);
+        mc.replayCache.delete(`${cfgId}__${targetUserId}`);
+        if (mc.isSupported()) {
+          patchBody[`${mc.boardRoot}/${cfgId}/${targetUserId}`] = null;
+          if (mc.mode !== '1min' || firebaseReplaysPathSupported) {
+            patchBody[`${mc.replayRoot}/${cfgId}/${targetUserId}`] = null;
+          }
+          hasEntries = true;
+        }
       }
-      hasEntries = true;
-    }
-  });
-  timeConfigIds.forEach((cfgId) => {
-    if (timeLeaderboardsMap[cfgId] && timeLeaderboardsMap[cfgId][targetUserId]) {
-      delete timeLeaderboardsMap[cfgId][targetUserId];
-      invalidateRankedLeaderboardCache(cfgId, 'all');
-      timeReplayCacheMap.delete(`${cfgId}__${targetUserId}`);
-      if (firebaseTimeLeaderboardsSupported) {
-        patchBody[`timeLeaderboards/${cfgId}/${targetUserId}`] = null;
-        patchBody[`timeReplays/${cfgId}/${targetUserId}`] = null;
-        hasEntries = true;
-      }
-    }
+    });
   });
   sortConfigsByLeaderboardSize();
   renderConfigsUI();
@@ -1047,25 +1155,22 @@ async function deleteUserFromFirebase(targetUserId, knownSecret) {
         body: JSON.stringify(patchBody)
       });
       if (res && (res.status === 401 || res.status === 403)) {
+        const optionalPrefixes = [
+          'timeLeaderboards/',
+          'timeReplays/',
+          'typedLeaderboards/',
+          'typedReplays/',
+          'typedTimeLeaderboards/',
+          'typedTimeReplays/',
+          'replays/'
+        ];
         let changed = false;
-        if (firebaseTimeLeaderboardsSupported) {
-          firebaseTimeLeaderboardsSupported = false;
-          Object.keys(patchBody).forEach((k) => {
-            if (k.startsWith('timeLeaderboards/') || k.startsWith('timeReplays/')) {
-              delete patchBody[k];
-              changed = true;
-            }
-          });
-        }
-        if (firebaseReplaysPathSupported) {
-          firebaseReplaysPathSupported = false;
-          Object.keys(patchBody).forEach((k) => {
-            if (k.startsWith('replays/')) {
-              delete patchBody[k];
-              changed = true;
-            }
-          });
-        }
+        Object.keys(patchBody).forEach((k) => {
+          if (optionalPrefixes.some(p => k.startsWith(p))) {
+            delete patchBody[k];
+            changed = true;
+          }
+        });
         if (changed && Object.keys(patchBody).length > 1) {
           await fetch(`${FIREBASE_DB_URL}/.json`, {
             method: 'PATCH',
@@ -1079,9 +1184,8 @@ async function deleteUserFromFirebase(targetUserId, knownSecret) {
 }
 
 async function fetchRemoteReplayQuestions(cfgId, targetUserId, mode = activeGameMode) {
-  const resolvedMode = mode === 'all' ? 'all' : '1min';
-  const cacheMap = resolvedMode === 'all' ? timeReplayCacheMap : replayCacheMap;
-  const replayRoot = resolvedMode === 'all' ? 'timeReplays' : 'replays';
+  const mc = getFirebaseModeConfig(mode);
+  const cacheMap = mc.replayCache;
   const cacheKey = `${cfgId}__${targetUserId}`;
   if (cacheMap.has(cacheKey)) {
     const cached = cacheMap.get(cacheKey);
@@ -1095,7 +1199,7 @@ async function fetchRemoteReplayQuestions(cfgId, targetUserId, mode = activeGame
 
   try {
     const res = await fetch(
-      `${FIREBASE_DB_URL}/${replayRoot}/${encodeURIComponent(cfgId)}/${encodeURIComponent(targetUserId)}.json`
+      `${FIREBASE_DB_URL}/${mc.replayRoot}/${encodeURIComponent(cfgId)}/${encodeURIComponent(targetUserId)}.json`
     );
     if (!res.ok) return [];
     const data = await res.json();
@@ -1114,7 +1218,8 @@ async function fetchRemoteReplayQuestions(cfgId, targetUserId, mode = activeGame
 
 async function resolveEntryReplaySession(entry, targetConfigId = activeConfigId, mode = activeGameMode) {
   if (!entry) return null;
-  const resolvedMode = mode === 'all' || entry.mode === 'all' ? 'all' : '1min';
+  const resolvedMode = normalizeGameMode(entry.mode || mode);
+  const resolvedIsAll = isAllMode(resolvedMode);
   if (typeof ensureStudyConfigLoaded === "function") {
     await ensureStudyConfigLoaded(targetConfigId);
   }
@@ -1127,7 +1232,7 @@ async function resolveEntryReplaySession(entry, targetConfigId = activeConfigId,
     questions = await fetchRemoteReplayQuestions(targetConfigId, entry.userId, resolvedMode);
   }
   if (!questions || questions.length === 0) return null;
-  const targetCount = resolvedMode === 'all'
+  const targetCount = resolvedIsAll
     ? (Number(entry.targetCount || entry.right || questions.filter(q => q.right > 0).length) || 0)
     : undefined;
   return {
@@ -1144,12 +1249,13 @@ async function resolveEntryReplaySession(entry, targetConfigId = activeConfigId,
 }
 
 async function resolveMyBestReplaySession(mode = activeGameMode) {
-  const resolvedMode = mode === 'all' ? 'all' : '1min';
+  const mc = getFirebaseModeConfig(mode);
+  const resolvedMode = mc.mode;
+  const resolvedIsAll = mc.isAll;
   if (typeof ensureStudyConfigLoaded === "function") {
     await ensureStudyConfigLoaded(activeConfigId);
   }
-  const boardMap = resolvedMode === 'all' ? timeLeaderboardsMap : leaderboardsMap;
-  const boardObj = boardMap[activeConfigId] || {};
+  const boardObj = mc.getBoardsMap()[activeConfigId] || {};
   const myEntry = boardObj[userId];
   const bestLocal = getBestLocalSession(userId, activeConfigId, resolvedMode);
 
@@ -1161,7 +1267,7 @@ async function resolveMyBestReplaySession(mode = activeGameMode) {
       return await resolveEntryReplaySession(myEntry, activeConfigId, resolvedMode);
     }
     const localBeatsOrMatchesRemote = bestLocal && (
-      resolvedMode === 'all'
+      resolvedIsAll
         ? (typeof bestLocal.durationMs === 'number' && bestLocal.durationMs > 0 && bestLocal.durationMs <= myEntry.durationMs)
         : (typeof bestLocal.score === 'number' && bestLocal.score >= myEntry.score)
     );
@@ -1170,7 +1276,7 @@ async function resolveMyBestReplaySession(mode = activeGameMode) {
         username: myEntry.username || username,
         configId: activeConfigId,
         mode: resolvedMode,
-        ...(resolvedMode === 'all' ? { targetCount: bestLocal.targetCount || bestLocal.right } : {}),
+        ...(resolvedIsAll ? { targetCount: bestLocal.targetCount || bestLocal.right } : {}),
         score: bestLocal.score,
         right: bestLocal.right,
         wrong: bestLocal.wrong,
@@ -1189,7 +1295,7 @@ async function resolveMyBestReplaySession(mode = activeGameMode) {
       username,
       configId: activeConfigId,
       mode: resolvedMode,
-      ...(resolvedMode === 'all' ? { targetCount: bestLocal.targetCount || bestLocal.right } : {}),
+      ...(resolvedIsAll ? { targetCount: bestLocal.targetCount || bestLocal.right } : {}),
       score: bestLocal.score,
       right: bestLocal.right,
       wrong: bestLocal.wrong,

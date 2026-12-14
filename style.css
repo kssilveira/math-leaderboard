@@ -2294,6 +2294,168 @@ html, body {
   color: var(--right);
 }
 
+/* Typed Answer Slot & Custom On-Screen Keyboard */
+.typed-answer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.typed-answer-text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 140px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 2px solid var(--primary);
+  color: var(--primary);
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.typed-answer-text.empty {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.96rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.typed-answer-text.wrong {
+  background: var(--wrong-bg);
+  border-color: var(--wrong);
+  color: var(--wrong);
+  animation: shake 0.22s ease;
+}
+
+.typed-answer-text.ambiguous {
+  border-color: #d97706;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+  text-transform: none;
+  font-size: 1rem;
+}
+
+:root[data-theme="dark"] .typed-answer-text.ambiguous {
+  color: #fbbf24;
+  border-color: #f59e0b;
+}
+
+.typed-answer-text.right {
+  background: var(--right-bg);
+  border-color: var(--right);
+  color: var(--right);
+  text-transform: none;
+}
+
+.quiz-keyboard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.kb-row {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.kb-key {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 46px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 1.08rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px;
+  transition: transform 0.05s ease, background 0.1s ease, opacity 0.1s ease;
+}
+
+.kb-key:active:not(:disabled) {
+  transform: scale(0.94);
+  background: var(--primary-light);
+  border-color: var(--primary);
+}
+
+.kb-key.kb-disabled,
+.kb-key:disabled {
+  opacity: 0.2;
+  background: var(--surface-subtle);
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.kb-key-backspace {
+  flex: 1.45 1 0;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 1.15rem;
+  text-transform: none;
+}
+
+.kb-key-emdash {
+  flex: 1.15 1 0;
+  font-size: 1.15rem;
+  text-transform: none;
+}
+
+.quiz-keyboard.is-digits {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  max-height: 310px;
+}
+
+.quiz-keyboard.is-digits .kb-key {
+  min-height: 54px;
+  font-size: 1.5rem;
+  border-radius: var(--radius);
+}
+
+.quiz-keyboard.is-morse {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.65fr;
+  gap: 10px;
+}
+
+.quiz-keyboard.is-morse .kb-key {
+  min-height: 76px;
+  font-size: 2.2rem;
+  border-radius: var(--radius);
+  text-transform: none;
+}
+
+.quiz-keyboard.is-morse .kb-key-backspace {
+  font-size: 1.45rem;
+}
+
 /* Replay Panel */
 .replay-panel {
   flex: 1;
@@ -2865,4 +3027,88 @@ body.game-landscape #game-view.is-math-mode #keypad {
 body.game-landscape #game-view.is-math-mode .key-btn {
   min-height: 0;
   font-size: 1.45rem;
+}
+
+/* Landscape Typed Quiz Layout: Compact header + prompt + full-width keyboard */
+body.game-landscape #game-view.is-typed-mode {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 6px 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+body.game-landscape #game-view.is-typed-mode.is-race-mode {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+body.game-landscape #game-view.is-typed-mode .game-hud {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+body.game-landscape #game-view.is-typed-mode .game-bottom-actions {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+body.game-landscape #game-view.is-typed-mode .game-bottom-actions > .game-orientation-btn {
+  order: -1;
+}
+
+body.game-landscape #game-view.is-typed-mode #race-hud-bar {
+  grid-column: 1 / -1;
+}
+
+body.game-landscape #game-view.is-typed-mode .equation-wrap {
+  grid-column: 1 / -1;
+  min-height: 0;
+  gap: 3px;
+}
+
+body.game-landscape #game-view.is-typed-mode .equation-card {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 12px;
+  overflow: hidden;
+}
+
+body.game-landscape #game-view.is-typed-mode .quiz-prompt-group {
+  height: 100%;
+  min-height: 0;
+  gap: 2px;
+}
+
+body.game-landscape #game-view.is-typed-mode .quiz-prompt-label {
+  font-size: 0.64rem;
+}
+
+body.game-landscape #game-view.is-typed-mode .quiz-prompt-text {
+  font-size: clamp(1.05rem, 2.8vmax, 1.45rem);
+}
+
+body.game-landscape #game-view.is-typed-mode .typed-answer-bar {
+  margin-top: 2px;
+}
+
+body.game-landscape #game-view.is-typed-mode .typed-answer-text {
+  min-height: 32px;
+  padding: 2px 12px;
+  font-size: 1rem;
+}
+
+body.game-landscape #game-view.is-typed-mode #quiz-keyboard {
+  grid-column: 1 / -1;
+  gap: 4px;
+}
+
+body.game-landscape #game-view.is-typed-mode .kb-key {
+  min-height: 36px;
+  font-size: 0.96rem;
+}
+
+body.game-landscape #game-view.is-typed-mode .quiz-keyboard.is-morse .kb-key {
+  min-height: 52px;
+  font-size: 1.7rem;
 }

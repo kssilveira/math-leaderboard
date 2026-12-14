@@ -1,11 +1,46 @@
 // --- Local Storage History, Compaction, Question Stats & Migrations ---
 
 function getHistoryBucketKey(targetUserId, targetConfigId, mode = '1min') {
-  return mode === 'all' ? `${targetUserId}__${targetConfigId}__all` : `${targetUserId}__${targetConfigId}`;
+  const m = typeof normalizeGameMode === 'function' ? normalizeGameMode(mode) : (mode === 'all' ? 'all' : '1min');
+  if (m === 'all_type') return `${targetUserId}__${targetConfigId}__all_type`;
+  if (m === '1min_type') return `${targetUserId}__${targetConfigId}__type`;
+  if (m === 'all') return `${targetUserId}__${targetConfigId}__all`;
+  return `${targetUserId}__${targetConfigId}`;
+}
+
+function parseHistoryBucketKey(compKey) {
+  const sep = String(compKey || '').indexOf('__');
+  if (sep <= 0) return null;
+  const uId = compKey.slice(0, sep);
+  const rest = compKey.slice(sep + 2);
+  let mode = '1min';
+  let cfgId = rest;
+  if (rest.endsWith('__all_type')) {
+    mode = 'all_type';
+    cfgId = rest.slice(0, -10);
+  } else if (rest.endsWith('__type')) {
+    mode = '1min_type';
+    cfgId = rest.slice(0, -6);
+  } else if (rest.endsWith('__all')) {
+    mode = 'all';
+    cfgId = rest.slice(0, -5);
+  }
+  if (!uId || !cfgId) return null;
+  return { uId, cfgId, mode };
+}
+
+function getQuestionStatsBucketKey(
+  targetUserId,
+  targetConfigId,
+  mode = (typeof activeGameMode !== 'undefined' ? activeGameMode : '1min')
+) {
+  const isTyped = typeof isTypedMode === 'function' && isTypedMode(mode);
+  return isTyped ? `${targetUserId}__${targetConfigId}__type` : `${targetUserId}__${targetConfigId}`;
 }
 
 function getBestLocalSession(targetUserId, targetConfigId, mode = (typeof activeGameMode !== 'undefined' ? activeGameMode : '1min')) {
-  const resolvedMode = mode === 'all' ? 'all' : '1min';
+  const resolvedMode = typeof normalizeGameMode === 'function' ? normalizeGameMode(mode) : (mode === 'all' ? 'all' : '1min');
+  const resolvedIsAll = typeof isAllMode === 'function' ? isAllMode(resolvedMode) : resolvedMode === 'all';
   const key = getHistoryBucketKey(targetUserId, targetConfigId, resolvedMode);
   if (bestLocalSessionCache.has(key)) {
     return bestLocalSessionCache.get(key);
@@ -13,7 +48,7 @@ function getBestLocalSession(targetUserId, targetConfigId, mode = (typeof active
   const historyMap = getGameHistoryMap();
   const sessions = Array.isArray(historyMap[key]) ? historyMap[key] : [];
   const expectedTarget = typeof ALL_MODE_MAX_QUESTIONS === 'number' ? ALL_MODE_MAX_QUESTIONS : 60;
-  const regular = resolvedMode === 'all'
+  const regular = resolvedIsAll
     ? sessions.filter(
         s =>
           s &&
@@ -32,7 +67,7 @@ function getBestLocalSession(targetUserId, targetConfigId, mode = (typeof active
   let best = regular[0];
   for (let i = 1; i < regular.length; i++) {
     const s = regular[i];
-    if (resolvedMode === 'all') {
+    if (resolvedIsAll) {
       if (s.durationMs < best.durationMs) {
         best = s;
       } else if (s.durationMs === best.durationMs) {
@@ -178,7 +213,8 @@ function trimHistoryMapBuckets(map, maxPerBucket) {
   Object.keys(map).forEach((compKey) => {
     const list = map[compKey];
     if (!Array.isArray(list) || list.length <= maxPerBucket) return;
-    const isAllBucket = compKey.endsWith('__all');
+    const parsed = parseHistoryBucketKey(compKey);
+    const isAllBucket = parsed ? isAllMode(parsed.mode) : compKey.endsWith('__all');
     let bestIdx = -1;
     let bestVal = isAllBucket ? Infinity : -Infinity;
     const expectedTarget = typeof ALL_MODE_MAX_QUESTIONS === 'number' ? ALL_MODE_MAX_QUESTIONS : 60;
@@ -233,9 +269,14 @@ function persistGameHistoryMap() {
   return false;
 }
 
-function ensureQuestionStatsBucket(targetUserId, targetConfigId) {
+function ensureQuestionStatsBucket(
+  targetUserId,
+  targetConfigId,
+  mode = (typeof activeGameMode !== 'undefined' ? activeGameMode : '1min')
+) {
   const statsMap = getQuestionStatsMap();
-  const compKey = `${targetUserId}__${targetConfigId}`;
+  const isTyped = typeof isTypedMode === 'function' && isTypedMode(mode);
+  const compKey = getQuestionStatsBucketKey(targetUserId, targetConfigId, mode);
   if (!statsMap[compKey] || typeof statsMap[compKey] !== 'object') {
     const targetCfg = getConfigById(targetConfigId);
     if (targetCfg && targetCfg.isLazyStudy && !targetCfg.studyDataLoaded) {
@@ -243,7 +284,21 @@ function ensureQuestionStatsBucket(targetUserId, targetConfigId) {
     }
     const bucket = {};
     const historyMap = getGameHistoryMap();
-    const sessions = Array.isArray(historyMap[compKey]) ? [...historyMap[compKey]].reverse() : [];
+    const seedKeys = isTyped
+      ? [
+          getHistoryBucketKey(targetUserId, targetConfigId, '1min_type'),
+          getHistoryBucketKey(targetUserId, targetConfigId, 'all_type')
+        ]
+      : [
+          getHistoryBucketKey(targetUserId, targetConfigId, '1min'),
+          getHistoryBucketKey(targetUserId, targetConfigId, 'all')
+        ];
+    const sessions = [];
+    seedKeys.forEach((hk) => {
+      if (Array.isArray(historyMap[hk])) {
+        sessions.push(...[...historyMap[hk]].reverse());
+      }
+    });
     sessions.forEach((session) => {
       const sessionQs = getSessionQuestions(session, targetConfigId);
       if (sessionQs.length > 0) {
@@ -288,10 +343,15 @@ function ensureQuestionStatsBucket(targetUserId, targetConfigId) {
   return { statsMap, compKey, bucket: statsMap[compKey] };
 }
 
-function updateQuestionLastPerformance(targetUserId, targetConfigId, qRecord) {
+function updateQuestionLastPerformance(
+  targetUserId,
+  targetConfigId,
+  qRecord,
+  mode = (typeof activeGameMode !== 'undefined' ? activeGameMode : '1min')
+) {
   if (!qRecord || !Array.isArray(qRecord.nums) || qRecord.nums.length !== 3) return;
   const normQ = normalizeQuestionRecord(qRecord, targetConfigId);
-  const { statsMap, compKey, bucket } = ensureQuestionStatsBucket(targetUserId, targetConfigId);
+  const { statsMap, compKey, bucket } = ensureQuestionStatsBucket(targetUserId, targetConfigId, mode);
   const qKey = getQuestionKeyFromRecord(normQ);
   const existing = bucket[qKey];
   const prevCount = existing
@@ -325,8 +385,12 @@ function updateQuestionLastPerformance(targetUserId, targetConfigId, qRecord) {
   questionStatsDirty = true;
 }
 
-function getTrackedQuestions(targetUserId, targetConfigId) {
-  const { bucket } = ensureQuestionStatsBucket(targetUserId, targetConfigId);
+function getTrackedQuestions(
+  targetUserId,
+  targetConfigId,
+  mode = (typeof activeGameMode !== 'undefined' ? activeGameMode : '1min')
+) {
+  const { bucket } = ensureQuestionStatsBucket(targetUserId, targetConfigId, mode);
   return Object.values(bucket).sort((a, b) => {
     const aMistake = a.wrong > 0 || a.right === 0 ? 1 : 0;
     const bMistake = b.wrong > 0 || b.right === 0 ? 1 : 0;
@@ -342,7 +406,9 @@ function saveGameReviewToStorage(gameSession) {
     hasCompactedLegacyHistory = true;
     compactAllLegacyHistoryEntries(map);
   }
-  const mode = gameSession && gameSession.mode === 'all' ? 'all' : '1min';
+  const mode = typeof normalizeGameMode === 'function'
+    ? normalizeGameMode(gameSession && gameSession.mode)
+    : (gameSession && gameSession.mode === 'all' ? 'all' : '1min');
   const key = getHistoryBucketKey(gameSession.userId, gameSession.configId, mode);
   const historyList = Array.isArray(map[key]) ? map[key] : [];
   historyList.unshift(compactSessionForStorage(gameSession));
@@ -426,17 +492,14 @@ function migrateRenamedConfigsInLocalStorage() {
       if (map && typeof map === 'object' && !Array.isArray(map)) {
         let changed = false;
         Object.keys(map).forEach((compKey) => {
-          const sep = compKey.indexOf('__');
-          if (sep <= 0) return;
-          const uId = compKey.slice(0, sep);
-          const rest = compKey.slice(sep + 2);
-          const isAllSuffix = rest.endsWith('__all');
-          const cfgId = isAllSuffix ? rest.slice(0, -5) : rest;
+          const parsed = parseHistoryBucketKey(compKey);
+          if (!parsed) return;
+          const { uId, cfgId, mode } = parsed;
           const canonical = resolveConfigIdAlias(cfgId);
           if (canonical === cfgId) return;
 
           const oldList = Array.isArray(map[compKey]) ? map[compKey] : [];
-          const targetKey = getHistoryBucketKey(uId, canonical, isAllSuffix ? 'all' : '1min');
+          const targetKey = getHistoryBucketKey(uId, canonical, mode);
           const targetList = Array.isArray(map[targetKey]) ? [...map[targetKey]] : [];
           const seen = new Set(
             targetList.map((s) => `${s?.timestamp || s?.playedAt || 0}|${s?.score}|${s?.durationMs || 0}|${s?.right}|${s?.wrong}|${s?.isPractice ? 1 : 0}`)
@@ -474,12 +537,14 @@ function migrateRenamedConfigsInLocalStorage() {
           const sep = compKey.indexOf('__');
           if (sep <= 0) return;
           const uId = compKey.slice(0, sep);
-          const cfgId = compKey.slice(sep + 2);
+          const rest = compKey.slice(sep + 2);
+          const isTypeSuffix = rest.endsWith('__type');
+          const cfgId = isTypeSuffix ? rest.slice(0, -6) : rest;
           const canonical = resolveConfigIdAlias(cfgId);
           if (canonical === cfgId) return;
 
           const oldBucket = statsMap[compKey];
-          const targetKey = `${uId}__${canonical}`;
+          const targetKey = isTypeSuffix ? `${uId}__${canonical}__type` : `${uId}__${canonical}`;
           const targetBucket =
             statsMap[targetKey] && typeof statsMap[targetKey] === 'object' ? { ...statsMap[targetKey] } : {};
           if (oldBucket && typeof oldBucket === 'object') {
@@ -556,7 +621,7 @@ function migrateTimeAttackPenaltyInLocalStorage() {
 
     let changed = false;
     Object.keys(map).forEach((compKey) => {
-      if (!compKey.endsWith('__all')) return;
+      if (!compKey.endsWith('__all') && !compKey.endsWith('__all_type')) return;
       const list = map[compKey];
       if (!Array.isArray(list)) return;
       list.forEach((session) => {

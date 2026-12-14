@@ -40,7 +40,7 @@ function generateRandomQuestion() {
   if (isQuizConfig(cfg)) {
     const items = Array.isArray(cfg.items) ? cfg.items : [];
     if (items.length < 2) return null;
-    const { bucket } = ensureQuestionStatsBucket(userId, activeConfigId);
+    const { bucket } = ensureQuestionStatsBucket(userId, activeConfigId, activePlayMode);
     const qIdx = drawNextQuizIndex(cfg);
     const key = `quiz_${qIdx}`;
     const dIdx = sampleQuizDistractorIndex(cfg, qIdx);
@@ -57,7 +57,7 @@ function generateRandomQuestion() {
   const samplers = getValidSamplers(cfg);
   if (samplers.length === 0) return null;
 
-  const { bucket } = ensureQuestionStatsBucket(userId, activeConfigId);
+  const { bucket } = ensureQuestionStatsBucket(userId, activeConfigId, activePlayMode);
   const sampleMathCandidate = () => {
     const sampleFn = samplers[randomInt(0, samplers.length - 1)];
     const { a, b, c, op } = sampleFn();
@@ -106,7 +106,7 @@ function generateRandomQuestion() {
 }
 
 function generatePracticeQuestion() {
-  const tracked = getTrackedQuestions(userId, activeConfigId);
+  const tracked = getTrackedQuestions(userId, activeConfigId, activePlayMode);
   if (tracked.length === 0) {
     return generateRandomQuestion();
   }
@@ -228,7 +228,7 @@ function generateAllModeQuestion() {
   const cfg = getActiveConfig();
   if (!cfg || allModeDeck.length === 0) return null;
   const nextItem = allModeDeck.shift();
-  const { bucket } = ensureQuestionStatsBucket(userId, activeConfigId);
+  const { bucket } = ensureQuestionStatsBucket(userId, activeConfigId, activePlayMode);
 
   if (isQuizConfig(cfg)) {
     const items = Array.isArray(cfg.items) ? cfg.items : [];
@@ -268,7 +268,7 @@ function generateAllModeQuestion() {
 }
 
 function generateQuestion() {
-  if (activePlayMode === 'all' && !isPracticeMode) return generateAllModeQuestion();
+  if (isAllMode(activePlayMode) && !isPracticeMode) return generateAllModeQuestion();
   if (isRaceMode) return generateRaceQuestion();
   return isPracticeMode ? generatePracticeQuestion() : generateRandomQuestion();
 }
@@ -310,6 +310,91 @@ function playCurrentQuestionAudio({ delayMs = 0 } = {}) {
   return false;
 }
 
+function createKeyboardButton(label, dataKey, extraClass = '') {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'kb-key' + (extraClass ? ` ${extraClass}` : '');
+  btn.dataset.key = dataKey;
+  btn.textContent = label;
+  return btn;
+}
+
+function renderQuizKeyboard(cfg) {
+  if (!quizKeyboardEl) return;
+  const index = getTypedPrefixIndex(cfg);
+  if (!index) {
+    quizKeyboardEl.classList.add('hidden');
+    return;
+  }
+
+  const layoutKey = `${index.keyboardType}:${index.hasDigits ? 1 : 0}:${index.hasEmDash ? 1 : 0}`;
+  if (currentKeyboardLayoutKey !== layoutKey) {
+    currentKeyboardLayoutKey = layoutKey;
+    quizKeyboardEl.innerHTML = '';
+
+    if (index.keyboardType === 'morse') {
+      quizKeyboardEl.className = 'quiz-keyboard is-morse notranslate';
+      quizKeyboardEl.append(
+        createKeyboardButton('•', '.'),
+        createKeyboardButton('−', '-'),
+        createKeyboardButton('⌫', 'Backspace', 'kb-key-backspace')
+      );
+    } else if (index.keyboardType === 'digits') {
+      quizKeyboardEl.className = 'quiz-keyboard is-digits notranslate';
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach((d) => {
+        quizKeyboardEl.appendChild(createKeyboardButton(d, d));
+      });
+      quizKeyboardEl.appendChild(createKeyboardButton('⌫', 'Backspace', 'kb-key-backspace'));
+      quizKeyboardEl.appendChild(createKeyboardButton('0', '0'));
+    } else {
+      quizKeyboardEl.className = 'quiz-keyboard notranslate';
+      if (index.hasDigits) {
+        const numRow = document.createElement('div');
+        numRow.className = 'kb-row';
+        ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].forEach((d) => {
+          numRow.appendChild(createKeyboardButton(d, d));
+        });
+        quizKeyboardEl.appendChild(numRow);
+      }
+      const rows = [
+        ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+        ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
+        ['z', 'x', 'c', 'v', 'b', 'n', 'm']
+      ];
+      rows.forEach((letters, rIdx) => {
+        const rowEl = document.createElement('div');
+        rowEl.className = 'kb-row';
+        if (rIdx === 2 && index.hasEmDash) {
+          rowEl.appendChild(createKeyboardButton('—', '—', 'kb-key-emdash'));
+        }
+        letters.forEach((ch) => {
+          rowEl.appendChild(createKeyboardButton(ch.toUpperCase(), ch));
+        });
+        if (rIdx === 2) {
+          rowEl.appendChild(createKeyboardButton('⌫', 'Backspace', 'kb-key-backspace'));
+        }
+        quizKeyboardEl.appendChild(rowEl);
+      });
+    }
+  }
+
+  const activePrefix = (isWrong || isTypedAmbiguous) ? '' : typedAnswer;
+  const validChars = getTypedValidNextChars(index, activePrefix);
+  const buttons = quizKeyboardEl.querySelectorAll('.kb-key');
+  buttons.forEach((btn) => {
+    const key = btn.dataset.key;
+    if (key === 'Backspace') {
+      const disabled = typedAnswer === '';
+      btn.disabled = disabled;
+      btn.classList.toggle('kb-disabled', disabled);
+    } else {
+      const disabled = !validChars.has(key);
+      btn.disabled = disabled;
+      btn.classList.toggle('kb-disabled', disabled);
+    }
+  });
+}
+
 function renderQuestion() {
   if (!currentQuestion) return;
   const activeCfg = getActiveConfig();
@@ -346,7 +431,15 @@ function renderQuestion() {
     const promptIsVisual = promptIsMap || promptIsVisualFlag || promptIsAudio;
     const choices = currentQuestion.choices || ['', ''];
     const choicesAreAudio = choices.some(c => isAudioVal(String(c ?? '')));
-    const showPracticeReveal = Boolean(isPracticeMode && isWrong && !isReplaying);
+    const isTypedLive = isPlaying && !isReplaying && isTypedMode(activePlayMode);
+    const isTypedReplay = Boolean(
+      isReplaying &&
+      replaySessionData &&
+      replaySessionData.session &&
+      isTypedMode(replaySessionData.session.mode)
+    );
+    const isTypedDisplay = isTypedLive || isTypedReplay;
+    const showPracticeReveal = Boolean(isPracticeMode && isWrong && !isReplaying && !isTypedLive);
     if (equationCard) {
       equationCard.classList.toggle('has-map-prompt', promptIsMap);
       equationCard.classList.toggle('has-visual-flag-prompt', promptIsVisualFlag);
@@ -412,6 +505,35 @@ function renderQuestion() {
         quizPromptText.textContent = promptVal;
       }
     }
+    if (isTypedDisplay) {
+      if (quizChoicesEl) quizChoicesEl.classList.add('hidden');
+      if (typedAnswerBar && typedAnswerText) {
+        typedAnswerBar.classList.remove('hidden');
+        typedAnswerText.className = 'typed-answer-text';
+        if (typedAnswer === '') {
+          typedAnswerText.classList.add('empty');
+          typedAnswerText.textContent = 'Type…';
+        } else if (isWrong) {
+          void typedAnswerText.offsetWidth;
+          typedAnswerText.classList.add('wrong');
+          typedAnswerText.textContent = typedAnswer;
+        } else if (isTypedAmbiguous) {
+          typedAnswerText.classList.add('ambiguous');
+          typedAnswerText.textContent = `${typedAnswer} · more specific`;
+        } else if (isTypedReplay) {
+          typedAnswerText.classList.add('right');
+          typedAnswerText.textContent = typedAnswer;
+        } else {
+          typedAnswerText.textContent = typedAnswer;
+        }
+      }
+      if (isTypedLive) {
+        renderQuizKeyboard(activeCfg);
+      }
+      return;
+    }
+
+    if (typedAnswerBar) typedAnswerBar.classList.add('hidden');
     if (quizChoice0Btn && quizChoice1Btn) {
       const isFlagChoice = Boolean(activeCfg && activeCfg.isFlagChoice);
       const anyVisualChoice = choices.some(c => isVisualVal(String(c ?? '')));
@@ -466,6 +588,7 @@ function renderQuestion() {
 
   if (mathEqGroup) mathEqGroup.classList.remove('hidden');
   if (quizPromptGroup) quizPromptGroup.classList.add('hidden');
+  if (typedAnswerBar) typedAnswerBar.classList.add('hidden');
   if (quizSpeakBtn) quizSpeakBtn.classList.add('hidden');
   if (quizAutoSpeakBtn) quizAutoSpeakBtn.classList.add('hidden');
   if (quizPracticeNote) {
@@ -619,11 +742,11 @@ function renderOpponentQuestion(oppName, oppStats) {
 
 function updateRaceHud() {
   if (!isRaceMode || !raceSessionData || !raceHudBar) return;
-  const elapsedMs = activePlayMode === 'all' ? getAllModeElapsedMs() : (Date.now() - gameStartTime);
+  const elapsedMs = isAllMode(activePlayMode) ? getAllModeElapsedMs() : (Date.now() - gameStartTime);
   const oppStats = getOpponentStatsAt(raceSessionData.timeline, elapsedMs);
   const oppName = raceSessionData.session.username || 'Opponent';
 
-  if (activePlayMode === 'all') {
+  if (isAllMode(activePlayMode)) {
     const myDone = rightCount;
     const oppDone = oppStats.right;
     const diff = myDone - oppDone;
@@ -712,7 +835,7 @@ function stopStopwatch() {
 }
 
 function tickStopwatch() {
-  if (!isPlaying || isReplaying || activePlayMode !== 'all') {
+  if (!isPlaying || isReplaying || !isAllMode(activePlayMode)) {
     stopwatchRafId = null;
     return;
   }
@@ -725,12 +848,12 @@ function tickStopwatch() {
 }
 
 function updateHud() {
-  const isAllLive = isPlaying && !isReplaying && activePlayMode === 'all';
+  const isAllLive = isPlaying && !isReplaying && isAllMode(activePlayMode);
   const isAllReplay = Boolean(
     isReplaying &&
     replaySessionData &&
     replaySessionData.session &&
-    replaySessionData.session.mode === 'all'
+    isAllMode(replaySessionData.session.mode)
   );
   if (isAllLive || isAllReplay) {
     const targetCount = isAllReplay
@@ -809,6 +932,7 @@ function nextQuestion() {
   currentQuestion = generateQuestion();
   typedAnswer = '';
   isWrong = false;
+  isTypedAmbiguous = false;
   questionStartTime = Date.now();
   currentQuestionRecord = currentQuestion
     ? {
@@ -863,11 +987,11 @@ function handleChoiceInput(choiceIdx) {
       currentQuestionRecord.right = 1;
       currentQuestionRecord.durationMs = Date.now() - questionStartTime;
       currentGameQuestions.push(currentQuestionRecord);
-      updateQuestionLastPerformance(userId, activeConfigId, currentQuestionRecord);
+      updateQuestionLastPerformance(userId, activeConfigId, currentQuestionRecord, activePlayMode);
       currentQuestionRecord = null;
     }
     updateHud();
-    if (activePlayMode === 'all' && allModeDeck.length === 0) {
+    if (isAllMode(activePlayMode) && allModeDeck.length === 0) {
       finishGame(true);
       return;
     }
@@ -888,10 +1012,10 @@ function handleChoiceInput(choiceIdx) {
     currentQuestionRecord.right = 0;
     currentQuestionRecord.durationMs = Date.now() - questionStartTime;
     currentGameQuestions.push(currentQuestionRecord);
-    updateQuestionLastPerformance(userId, activeConfigId, currentQuestionRecord);
+    updateQuestionLastPerformance(userId, activeConfigId, currentQuestionRecord, activePlayMode);
     currentQuestionRecord = null;
   }
-  if (activePlayMode === 'all' && !isPracticeMode) {
+  if (isAllMode(activePlayMode) && !isPracticeMode) {
     requeueAllModeQuestion(currentQuestion);
     flashTimerPenalty();
   }
@@ -950,11 +1074,11 @@ function handleDigitInput(digitStr) {
       currentQuestionRecord.right = 1;
       currentQuestionRecord.durationMs = Date.now() - questionStartTime;
       currentGameQuestions.push(currentQuestionRecord);
-      updateQuestionLastPerformance(userId, activeConfigId, currentQuestionRecord);
+      updateQuestionLastPerformance(userId, activeConfigId, currentQuestionRecord, activePlayMode);
       currentQuestionRecord = null;
     }
     updateHud();
-    if (activePlayMode === 'all' && allModeDeck.length === 0) {
+    if (isAllMode(activePlayMode) && allModeDeck.length === 0) {
       finishGame(true);
       return;
     }
@@ -978,14 +1102,14 @@ function handleDigitInput(digitStr) {
     currentQuestionRecord.wrongAnswers.push(typedAnswer);
     currentQuestionRecord.wrong += 1;
     currentQuestionRecord.durationMs = Date.now() - questionStartTime;
-    if (activePlayMode === 'all' && !isPracticeMode) {
+    if (isAllMode(activePlayMode) && !isPracticeMode) {
       currentQuestionRecord.right = 0;
       currentGameQuestions.push(currentQuestionRecord);
-      updateQuestionLastPerformance(userId, activeConfigId, currentQuestionRecord);
+      updateQuestionLastPerformance(userId, activeConfigId, currentQuestionRecord, activePlayMode);
       currentQuestionRecord = null;
     }
   }
-  if (activePlayMode === 'all' && !isPracticeMode) {
+  if (isAllMode(activePlayMode) && !isPracticeMode) {
     requeueAllModeQuestion(currentQuestion);
     flashTimerPenalty();
     updateHud();
@@ -997,6 +1121,101 @@ function handleDigitInput(digitStr) {
       }
     }, 190);
     return;
+  }
+  updateHud();
+  renderQuestion();
+}
+
+function handleTypedCharInput(rawKey) {
+  if (!isPlaying || isReplaying || !currentQuestion || currentQuestion.op !== '?') return;
+  if (!isTypedMode(activePlayMode)) return;
+  if (quizChoiceLockTimeout) return;
+
+  const activeCfg = getActiveConfig();
+  const index = getTypedPrefixIndex(activeCfg);
+  if (!index) return;
+
+  if (rawKey === 'Backspace') {
+    if (!typedAnswer) return;
+    playKeyClickSound();
+    if (isWrong || isTypedAmbiguous) {
+      typedAnswer = '';
+      isWrong = false;
+      isTypedAmbiguous = false;
+    } else {
+      typedAnswer = typedAnswer.slice(0, -1);
+    }
+    renderQuestion();
+    return;
+  }
+
+  const ch = normalizeTypedKeyInput(rawKey, index);
+  if (!ch) return;
+
+  const basePrefix = (isWrong || isTypedAmbiguous) ? '' : typedAnswer;
+  const validNextChars = getTypedValidNextChars(index, basePrefix);
+  if (!validNextChars.has(ch)) {
+    return;
+  }
+
+  if (isAudioQuestion(currentQuestion)) {
+    stopQuizAudioPlayback();
+  }
+  playKeyClickSound();
+  isWrong = false;
+  isTypedAmbiguous = false;
+
+  const candidate = basePrefix + ch;
+  const result = evaluateTypedPrefix(index, currentQuestion.prompt, currentQuestion.answer, candidate);
+
+  if (result.status === 'right') {
+    rightCount += 1;
+    currentStreak += 1;
+    playRightSound(currentStreak);
+    if (currentQuestionRecord) {
+      currentQuestionRecord.answers.push(String(currentQuestion.answer));
+      currentQuestionRecord.right = 1;
+      currentQuestionRecord.durationMs = Date.now() - questionStartTime;
+      currentGameQuestions.push(currentQuestionRecord);
+      updateQuestionLastPerformance(userId, activeConfigId, currentQuestionRecord, activePlayMode);
+      currentQuestionRecord = null;
+    }
+    updateHud();
+    if (isAllMode(activePlayMode) && allModeDeck.length === 0) {
+      finishGame(true);
+      return;
+    }
+    nextQuestion();
+    return;
+  }
+
+  if (result.status === 'continue') {
+    typedAnswer = candidate;
+    renderQuestion();
+    return;
+  }
+
+  if (result.status === 'ambiguous') {
+    typedAnswer = candidate;
+    isTypedAmbiguous = true;
+    renderQuestion();
+    return;
+  }
+
+  // Wrong enabled keystroke: clear on next key & retry in place (no skip, no reveal)
+  wrongCount += 1;
+  currentStreak = 0;
+  isWrong = true;
+  typedAnswer = candidate;
+  playWrongSound();
+  if (currentQuestionRecord) {
+    currentQuestionRecord.answers.push(candidate);
+    currentQuestionRecord.wrongAnswers.push(candidate);
+    currentQuestionRecord.wrong += 1;
+    currentQuestionRecord.durationMs = Date.now() - questionStartTime;
+  }
+  if (isAllMode(activePlayMode) && !isPracticeMode) {
+    flashTimerPenalty();
   }
   updateHud();
   renderQuestion();
@@ -1154,7 +1373,7 @@ function getOneMinRemainingSeconds(
 }
 
 function syncOneMinTimer() {
-  if (!isPlaying || isReplaying || activePlayMode !== '1min') return;
+  if (!isPlaying || isReplaying || isAllMode(activePlayMode)) return;
   const nextTimeLeft = getOneMinRemainingSeconds();
   if (nextTimeLeft === timeLeft) return;
   const prevTimeLeft = timeLeft;
@@ -1186,9 +1405,12 @@ async function startGame(practice = false, raceTargetSession = null) {
 
   if (raceTargetSession && raceTargetSession.configId && configs.some(c => c.id === raceTargetSession.configId)) {
     activeConfigId = raceTargetSession.configId;
-    if (raceTargetSession.mode === 'all' || raceTargetSession.mode === '1min') {
-      activeGameMode = raceTargetSession.mode;
-      localStorage.setItem(STORAGE_KEYS.activeGameMode, activeGameMode);
+    if (raceTargetSession.mode) {
+      const normRaceMode = normalizeGameMode(raceTargetSession.mode);
+      activeTimingMode = getTimingMode(normRaceMode);
+      activeInputMode = getInputMode(normRaceMode);
+      localStorage.setItem(STORAGE_KEYS.activeGameMode, activeTimingMode);
+      localStorage.setItem(STORAGE_KEYS.activeInputMode, activeInputMode);
     }
     localStorage.setItem(STORAGE_KEYS.activeConfigId, activeConfigId);
     renderConfigsUI();
@@ -1250,13 +1472,15 @@ async function startGame(practice = false, raceTargetSession = null) {
   }
 
   const resolvedPlayMode = raceTargetSession
-    ? (raceTargetSession.mode === 'all' ? 'all' : '1min')
-    : (practice ? '1min' : (activeGameMode === 'all' ? 'all' : '1min'));
+    ? normalizeGameMode(raceTargetSession.mode)
+    : (practice
+        ? (isTypedMode(activeGameMode) && isTypedEligibleConfig(activeCfg) ? '1min_type' : '1min')
+        : getEffectiveGameModeForConfig(activeCfg, activeTimingMode, activeInputMode));
 
   allModeDeck = [];
   allModeTargetCount = 0;
 
-  if (resolvedPlayMode === 'all') {
+  if (isAllMode(resolvedPlayMode)) {
     if (raceTargetSession && Array.isArray(raceTargetSession.questions) && raceTargetSession.questions.length > 0) {
       const pendingWrongByKey = new Map();
       raceTargetSession.questions.forEach((rawQ) => {
@@ -1320,6 +1544,13 @@ async function startGame(practice = false, raceTargetSession = null) {
   currentQuestionRecord = null;
   getAudioContext();
 
+  const isTyped = isQuiz && isTypedMode(resolvedPlayMode);
+  if (isTyped) {
+    currentKeyboardLayoutKey = '';
+    getTypedPrefixIndex(activeCfg);
+  }
+  isTypedAmbiguous = false;
+
   if (replayPanel) replayPanel.classList.add('hidden');
   if (replayRaceChartWrap) replayRaceChartWrap.classList.add('hidden');
   if (replayResultBanner) replayResultBanner.classList.add('hidden');
@@ -1328,9 +1559,16 @@ async function startGame(practice = false, raceTargetSession = null) {
   keypad.classList.toggle('hidden', isQuiz);
   if (quizChoicesEl) {
     quizChoicesEl.classList.remove('replay-compact');
-    quizChoicesEl.classList.toggle('hidden', !isQuiz);
+    quizChoicesEl.classList.toggle('hidden', !isQuiz || isTyped);
   }
-  gameView.classList.toggle('is-quiz-mode', isQuiz);
+  if (quizKeyboardEl) {
+    quizKeyboardEl.classList.toggle('hidden', !isTyped);
+  }
+  if (typedAnswerBar) {
+    typedAnswerBar.classList.toggle('hidden', !isTyped);
+  }
+  gameView.classList.toggle('is-quiz-mode', isQuiz && !isTyped);
+  gameView.classList.toggle('is-typed-mode', isTyped);
   gameView.classList.toggle('is-math-mode', !isQuiz);
   gameView.classList.toggle('is-race-mode', isRaceMode);
   if (gameLandscapeBtn) gameLandscapeBtn.classList.remove('hidden');
@@ -1348,7 +1586,7 @@ async function startGame(practice = false, raceTargetSession = null) {
 
   clearInterval(timerInterval);
   timerInterval = null;
-  if (activePlayMode === 'all') {
+  if (isAllMode(activePlayMode)) {
     tickStopwatch();
   } else {
     if (isRaceMode) {
@@ -1394,10 +1632,11 @@ async function finishGame(saveScore) {
     cancelAnimationFrame(raceRafId);
     raceRafId = null;
   }
-  const finishedMode = activePlayMode;
+  const finishedMode = normalizeGameMode(activePlayMode);
+  const finishedIsAll = isAllMode(finishedMode);
   const finishedTargetCount = allModeTargetCount;
   const completedAll =
-    finishedMode === 'all' &&
+    finishedIsAll &&
     finishedTargetCount > 0 &&
     rightCount >= finishedTargetCount &&
     allModeDeck.length === 0;
@@ -1411,22 +1650,25 @@ async function finishGame(saveScore) {
   activePlayMode = '1min';
   allModeDeck = [];
   allModeTargetCount = 0;
+  isTypedAmbiguous = false;
   if (raceHudBar) raceHudBar.classList.add('hidden');
   if (raceOppEq) raceOppEq.classList.add('hidden');
+  if (quizKeyboardEl) quizKeyboardEl.classList.add('hidden');
+  if (typedAnswerBar) typedAnswerBar.classList.add('hidden');
 
   const finishNowMs = Date.now();
   const rawDurationMs = Math.max(1, finishNowMs - gameStartTime);
-  const gameDurationMs = finishedMode === '1min'
+  const gameDurationMs = !finishedIsAll
     ? Math.min(GAME_DURATION_SECONDS * 1000, rawDurationMs)
     : Math.max(1, getAllModeElapsedMs(finishNowMs, gameStartTime, wrongCount));
 
   if (currentQuestionRecord && currentQuestionRecord.wrong > 0) {
-    const endTimeMs = finishedMode === '1min'
+    const endTimeMs = !finishedIsAll
       ? Math.min(Date.now(), gameStartTime + GAME_DURATION_SECONDS * 1000)
       : Date.now();
     currentQuestionRecord.durationMs = Math.max(0, endTimeMs - questionStartTime);
     currentGameQuestions.push(currentQuestionRecord);
-    updateQuestionLastPerformance(userId, activeConfigId, currentQuestionRecord);
+    updateQuestionLastPerformance(userId, activeConfigId, currentQuestionRecord, finishedMode);
     currentQuestionRecord = null;
   }
   flushQuestionStatsToStorage();
@@ -1437,12 +1679,12 @@ async function finishGame(saveScore) {
   deleteUserBtn.classList.remove('hidden');
   updateInstallBtnVisibility();
   if (gameLandscapeBtn) gameLandscapeBtn.classList.add('hidden');
-  gameView.classList.remove('active', 'is-quiz-mode', 'is-math-mode', 'is-race-mode');
+  gameView.classList.remove('active', 'is-quiz-mode', 'is-typed-mode', 'is-math-mode', 'is-race-mode');
   applyGameplayOrientation();
   homeView.classList.add('active');
   updateAllSwitcherRowsOverflow();
 
-  if (finishedMode === 'all') {
+  if (finishedIsAll) {
     const shouldSaveLocal = Boolean(normalizedQuestions.length > 0 && (saveScore || !completedAll));
     let opponentRecord = null;
     if (wasRace && finishedRaceSession) {
@@ -1467,7 +1709,7 @@ async function finishGame(saveScore) {
         userId,
         username,
         configId: activeConfigId,
-        mode: 'all',
+        mode: finishedMode,
         completedAll,
         targetCount: finishedTargetCount,
         playedAt: Date.now(),
@@ -1532,7 +1774,10 @@ async function finishGame(saveScore) {
         return;
       }
 
-      const cachedEntry = timeLeaderboardsMap[activeConfigId] && timeLeaderboardsMap[activeConfigId][userId];
+      const boardsForMode = typeof getLeaderboardsMapForMode === 'function'
+        ? getLeaderboardsMapForMode(finishedMode)
+        : timeLeaderboardsMap;
+      const cachedEntry = boardsForMode[activeConfigId] && boardsForMode[activeConfigId][userId];
       const hasCached = Boolean(cachedEntry && typeof cachedEntry.durationMs === 'number' && cachedEntry.durationMs > 0);
       const isInitialNewBest = typeof isBetterTimeAttackResult === 'function'
         ? isBetterTimeAttackResult(gameDurationMs, wrongCount, cachedEntry)
@@ -1547,7 +1792,7 @@ async function finishGame(saveScore) {
       lastScoreDetail.textContent = `${rightCount}/${finishedTargetCount} right · ${wrongCount} wrong${wrongPenaltyText}`;
       lastResult.classList.remove('hidden');
       triggerCelebration(isInitialNewBest);
-      await submitTimeToLeaderboard(gameDurationMs, sessionRecord);
+      await submitTimeToLeaderboard(gameDurationMs, sessionRecord, finishedMode);
     } else {
       renderReview();
     }
@@ -1576,7 +1821,7 @@ async function finishGame(saveScore) {
       userId,
       username,
       configId: activeConfigId,
-      mode: '1min',
+      mode: finishedMode,
       playedAt: Date.now(),
       isPractice: wasPractice || wasRace,
       isRace: wasRace,
@@ -1622,7 +1867,10 @@ async function finishGame(saveScore) {
       lastResult.classList.remove('hidden');
       triggerCelebration(false);
     } else {
-      const cachedEntry = leaderboardsMap[activeConfigId] && leaderboardsMap[activeConfigId][userId];
+      const boardsForMode = typeof getLeaderboardsMapForMode === 'function'
+        ? getLeaderboardsMapForMode(finishedMode)
+        : leaderboardsMap;
+      const cachedEntry = boardsForMode[activeConfigId] && boardsForMode[activeConfigId][userId];
       const isInitialNewHigh =
         finalScore > 0 &&
         (!cachedEntry || typeof cachedEntry.score !== 'number' || finalScore > cachedEntry.score);
@@ -1632,7 +1880,7 @@ async function finishGame(saveScore) {
       lastScoreDetail.textContent = `${rightCount} right · ${wrongCount} wrong`;
       lastResult.classList.remove('hidden');
       triggerCelebration(isInitialNewHigh);
-      await submitScoreToLeaderboard(finalScore, sessionRecord);
+      await submitScoreToLeaderboard(finalScore, sessionRecord, finishedMode);
     }
   } else {
     renderReview();
