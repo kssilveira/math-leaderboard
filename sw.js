@@ -1,4 +1,4 @@
-const CACHE_NAME = 'math-leaderboard-v100';
+const CACHE_NAME = 'math-leaderboard-v101';
 const STUDY_DATA_CACHE = 'math-leaderboard-study-data-v1';
 const GEO_FLAGS_CACHE = 'math-leaderboard-geo-flags-v1';
 const APP_SHELL = [
@@ -9,6 +9,7 @@ const APP_SHELL = [
   './data/geo-map-data.js',
   './data/swiss-geo-data.js',
   './data/quiz-datasets.js',
+  './data/kids-audio-data.js',
   './lib/study-meta.js',
   './js/study-meta-bridge.js',
   './js/geo-maps.js',

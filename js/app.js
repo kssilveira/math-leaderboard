@@ -552,6 +552,13 @@ if (replayBannerShareBtn) {
 if (quizSpeakBtn) {
   quizSpeakBtn.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (typeof isAudioQuestion === 'function' && isAudioQuestion(currentQuestion)) {
+      playCurrentQuestionAudio({ delayMs: 0 });
+      if (isPracticeWrongPaused) {
+        schedulePracticeWrongAdvance(2800);
+      }
+      return;
+    }
     const revealAnswer = Boolean(isPracticeMode && isWrong && !isReplaying);
     const payload = getStudyPromptSpeakPayload(getActiveConfig(), currentQuestion, revealAnswer);
     if (payload) {
@@ -585,10 +592,23 @@ if (quizAutoSpeakBtn) {
     }
   });
 }
+if (quizPromptText) {
+  quizPromptText.addEventListener('click', (e) => {
+    const audioBtn = e.target && e.target.closest('.audio-prompt-btn');
+    if (!audioBtn) return;
+    e.stopPropagation();
+    if (typeof playCurrentQuestionAudio === 'function') {
+      playCurrentQuestionAudio({ delayMs: 0 });
+      if (isPracticeWrongPaused) {
+        schedulePracticeWrongAdvance(2800);
+      }
+    }
+  });
+}
 if (equationCard) {
   equationCard.addEventListener('pointerdown', (e) => {
     if (!isPracticeWrongPaused) return;
-    if (e.target && (e.target.closest('#quiz-speak-btn') || e.target.closest('#quiz-auto-speak-btn'))) return;
+    if (e.target && (e.target.closest('#quiz-speak-btn') || e.target.closest('#quiz-auto-speak-btn') || e.target.closest('.audio-prompt-btn'))) return;
     e.preventDefault();
     advanceFromPracticeWrong();
   });
@@ -866,7 +886,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (currentQuestion && currentQuestion.op === '?') {
-    if (e.key === '1' || e.key === 'ArrowLeft') {
+    if (typeof isAudioQuestion === 'function' && isAudioQuestion(currentQuestion) && (e.key === ' ' || e.key === 'r' || e.key === 'R')) {
+      e.preventDefault();
+      playCurrentQuestionAudio({ delayMs: 0 });
+    } else if (e.key === '1' || e.key === 'ArrowLeft') {
       e.preventDefault();
       handleChoiceInput(0);
     } else if (e.key === '2' || e.key === 'ArrowRight') {

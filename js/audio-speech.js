@@ -183,11 +183,71 @@ function initSpeechVoices() {
   } catch (_) {}
 }
 
-function stopStudySpeech() {
+const AUDIO_TOKEN_PREFIX = 'audio:';
+let quizAudioPlaybackRunId = 0;
+let quizAudioPlaybackTimer = null;
+let quizAudioSafetyTimer = null;
+
+function isAudioToken(val) {
+  return typeof val === 'string' && val.startsWith(AUDIO_TOKEN_PREFIX);
+}
+
+function parseAudioToken(val) {
+  if (!isAudioToken(val)) return null;
+  const rest = val.slice(AUDIO_TOKEN_PREFIX.length);
+  const colonIdx = rest.indexOf(':');
+  if (colonIdx <= 0) return null;
+  const lang = rest.slice(0, colonIdx);
+  const payload = rest.slice(colonIdx + 1);
+  if (!payload) return null;
+  const pipeIdx = payload.lastIndexOf('|');
+  const spoken = pipeIdx >= 0 ? payload.slice(0, pipeIdx) : payload;
+  const label = pipeIdx >= 0 ? payload.slice(pipeIdx + 1) : payload;
+  return { lang, spoken, label };
+}
+
+function getAudioTokenLabel(val) {
+  const parsed = parseAudioToken(val);
+  return parsed ? parsed.label : String(val ?? '');
+}
+
+function getAudioTokenLang(val) {
+  const parsed = parseAudioToken(val);
+  return parsed ? parsed.lang : '';
+}
+
+function clearQuizAudioHighlights() {
+  if (typeof quizPromptText !== 'undefined' && quizPromptText && typeof quizPromptText.querySelector === 'function') {
+    const btn = quizPromptText.querySelector('.audio-prompt-btn');
+    if (btn) btn.classList.remove('is-speaking');
+  }
+  if (typeof quizChoice0Btn !== 'undefined' && quizChoice0Btn) {
+    quizChoice0Btn.classList.remove('is-speaking');
+  }
+  if (typeof quizChoice1Btn !== 'undefined' && quizChoice1Btn) {
+    quizChoice1Btn.classList.remove('is-speaking');
+  }
+}
+
+function stopQuizAudioPlayback() {
+  quizAudioPlaybackRunId += 1;
+  if (quizAudioPlaybackTimer) {
+    clearTimeout(quizAudioPlaybackTimer);
+    quizAudioPlaybackTimer = null;
+  }
+  if (quizAudioSafetyTimer) {
+    clearTimeout(quizAudioSafetyTimer);
+    quizAudioSafetyTimer = null;
+  }
+  clearQuizAudioHighlights();
   if (!isSpeechSynthesisSupported()) return;
   try {
     window.speechSynthesis.cancel();
   } catch (_) {}
+}
+
+function stopStudySpeech() {
+  stopQuizAudioPlayback();
 }
 
 function pickSpeechVoice(langCode) {
@@ -233,17 +293,131 @@ function hasSpeechVoiceForLang(langCode) {
   return Boolean(pickSpeechVoice(langCode));
 }
 
-function speakStudyText(text, langCode) {
-  if (!isSpeechSynthesisSupported()) return;
-  const cleanText = String(text || '')
+function cleanSpeechText(text) {
+  return String(text || '')
     .replace(/\s*\([^)]*\)/g, '')
     .replace(/\s*—\s*/g, ' ')
     .replace(/\s+([.,!?;:])/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!cleanText) return;
+}
+
+function getLanguageBcp47(langCode) {
   const meta = typeof STUDY_LANGUAGE_META !== 'undefined' ? STUDY_LANGUAGE_META[langCode] : null;
-  const bcp47 = (meta && meta.bcp47) || langCode || 'en-US';
+  return (meta && meta.bcp47) || langCode || 'en-US';
+}
+
+function speakUtteranceForRun(text, langCode, runId, { rate = 0.9, onStart, onDone } = {}) {
+  const cleanText = cleanSpeechText(text);
+  if (!cleanText || !isSpeechSynthesisSupported() || runId !== quizAudioPlaybackRunId) {
+    if (onDone) onDone();
+    return;
+  }
+  const bcp47 = getLanguageBcp47(langCode);
+  let settled = false;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    if (quizAudioSafetyTimer) {
+      clearTimeout(quizAudioSafetyTimer);
+      quizAudioSafetyTimer = null;
+    }
+    if (onDone) onDone();
+  };
+  try {
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.lang = bcp47;
+    utterance.rate = rate;
+    const picked = pickSpeechVoice(langCode);
+    if (picked) utterance.voice = picked;
+    utterance.onend = finish;
+    utterance.onerror = finish;
+    if (quizAudioSafetyTimer) {
+      clearTimeout(quizAudioSafetyTimer);
+    }
+    quizAudioSafetyTimer = setTimeout(finish, Math.max(1200, cleanText.length * 140 + 700));
+    if (onStart) onStart();
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+  } catch (_) {
+    finish();
+  }
+}
+
+function playAudioToken(token, { delayMs = 0, onStart, onEnd } = {}) {
+  const parsed = parseAudioToken(token);
+  if (!parsed) return false;
+  stopQuizAudioPlayback();
+  const runId = quizAudioPlaybackRunId;
+  const run = () => {
+    quizAudioPlaybackTimer = null;
+    if (runId !== quizAudioPlaybackRunId) return;
+    speakUtteranceForRun(parsed.spoken, parsed.lang, runId, {
+      rate: 0.9,
+      onStart,
+      onDone: () => {
+        if (runId === quizAudioPlaybackRunId && onEnd) {
+          onEnd();
+        }
+      }
+    });
+  };
+  if (delayMs > 0) {
+    quizAudioPlaybackTimer = setTimeout(run, delayMs);
+  } else {
+    run();
+  }
+  return true;
+}
+
+function playAudioChoiceSequence(tokens, { delayMs = 0, gapMs = 260, onChoiceActive, onComplete } = {}) {
+  if (!Array.isArray(tokens) || tokens.length === 0) return false;
+  const parsedList = tokens.map(parseAudioToken);
+  if (parsedList.some(p => !p)) return false;
+  stopQuizAudioPlayback();
+  const runId = quizAudioPlaybackRunId;
+
+  const playStep = (idx) => {
+    quizAudioPlaybackTimer = null;
+    if (runId !== quizAudioPlaybackRunId) return;
+    if (idx >= parsedList.length) {
+      if (onChoiceActive) onChoiceActive(-1);
+      if (onComplete) onComplete();
+      return;
+    }
+    const item = parsedList[idx];
+    speakUtteranceForRun(item.spoken, item.lang, runId, {
+      rate: 0.9,
+      onStart: () => {
+        if (runId === quizAudioPlaybackRunId && onChoiceActive) {
+          onChoiceActive(idx);
+        }
+      },
+      onDone: () => {
+        if (runId !== quizAudioPlaybackRunId) return;
+        if (onChoiceActive) onChoiceActive(-1);
+        if (idx + 1 < parsedList.length) {
+          quizAudioPlaybackTimer = setTimeout(() => playStep(idx + 1), gapMs);
+        } else if (onComplete) {
+          onComplete();
+        }
+      }
+    });
+  };
+
+  if (delayMs > 0) {
+    quizAudioPlaybackTimer = setTimeout(() => playStep(0), delayMs);
+  } else {
+    playStep(0);
+  }
+  return true;
+}
+
+function speakStudyText(text, langCode) {
+  if (!isSpeechSynthesisSupported()) return;
+  const cleanText = cleanSpeechText(text);
+  if (!cleanText) return;
+  const bcp47 = getLanguageBcp47(langCode);
   try {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(cleanText);
@@ -284,6 +458,13 @@ function getStudyPromptSpeakPayload(cfg, q, revealAnswer = false) {
 }
 
 function getStudyReviewSpeakPayload(cfg, q) {
+  if (q) {
+    const pToken = parseAudioToken(q.prompt);
+    if (pToken) return { text: pToken.spoken, lang: pToken.lang };
+    const expectedVal = q.expected !== undefined ? q.expected : q.answer;
+    const eToken = parseAudioToken(expectedVal);
+    if (eToken) return { text: eToken.spoken, lang: eToken.lang };
+  }
   if (!cfg || !q || getConfigCategory(cfg) !== 'study' || !cfg.studyLearn) return null;
   const track = cfg.studyTrackKey || '';
   const expectedVal = q.expected !== undefined ? q.expected : q.answer;

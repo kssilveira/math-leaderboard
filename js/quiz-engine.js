@@ -129,8 +129,12 @@ function isFlagTokenVal(val) {
   return typeof isGeoFlagToken === 'function' && isGeoFlagToken(val);
 }
 
+function isAudioVal(val) {
+  return typeof isAudioToken === 'function' && isAudioToken(val);
+}
+
 function isVisualVal(val) {
-  return isMapVal(val) || isFlagTokenVal(val);
+  return isMapVal(val) || isFlagTokenVal(val) || isAudioVal(val);
 }
 
 function formatQuizAnswerText(val) {
@@ -139,6 +143,9 @@ function formatQuizAnswerText(val) {
   }
   if (isFlagTokenVal(val)) {
     return `🚩 ${getGeoFlagLabel(val)}`;
+  }
+  if (isAudioVal(val)) {
+    return `🔊 ${getAudioTokenLabel(val)}`;
   }
   return String(val ?? '');
 }
@@ -157,6 +164,12 @@ function renderInlineQuizValHtml(val, asSlot = false) {
     return asSlot
       ? `<span class="review-q-slot review-slot-flag" title="${fname}">${img}</span>`
       : `<span class="review-inline-flag" title="${fname}">${img}</span>`;
+  }
+  if (isAudioVal(val)) {
+    const label = escapeHtml(getAudioTokenLabel(val));
+    return asSlot
+      ? `<span class="review-q-slot review-slot-audio">🔊 ${label}</span>`
+      : `<span class="review-inline-audio">🔊 ${label}</span>`;
   }
   return asSlot
     ? `<span class="review-q-slot">${escapeHtml(val)}</span>`

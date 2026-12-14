@@ -273,6 +273,43 @@ function generateQuestion() {
   return isPracticeMode ? generatePracticeQuestion() : generateRandomQuestion();
 }
 
+function isAudioQuestion(q) {
+  return Boolean(
+    q &&
+    q.op === '?' &&
+    (isAudioVal(q.prompt) || (Array.isArray(q.choices) && q.choices.some(c => isAudioVal(c))))
+  );
+}
+
+function playCurrentQuestionAudio({ delayMs = 0 } = {}) {
+  if (!currentQuestion || currentQuestion.op !== '?') return false;
+  if (isAudioVal(currentQuestion.prompt)) {
+    return playAudioToken(currentQuestion.prompt, {
+      delayMs,
+      onStart: () => {
+        const btn = quizPromptText && quizPromptText.querySelector('.audio-prompt-btn');
+        if (btn) btn.classList.add('is-speaking');
+      },
+      onEnd: () => {
+        const btn = quizPromptText && quizPromptText.querySelector('.audio-prompt-btn');
+        if (btn) btn.classList.remove('is-speaking');
+      }
+    });
+  }
+  if (Array.isArray(currentQuestion.choices) && currentQuestion.choices.every(c => isAudioVal(c))) {
+    return playAudioChoiceSequence(currentQuestion.choices, {
+      delayMs,
+      gapMs: 260,
+      onChoiceActive: (idx) => {
+        [quizChoice0Btn, quizChoice1Btn].forEach((btn, i) => {
+          if (btn) btn.classList.toggle('is-speaking', i === idx);
+        });
+      }
+    });
+  }
+  return false;
+}
+
 function renderQuestion() {
   if (!currentQuestion) return;
   const activeCfg = getActiveConfig();
@@ -305,11 +342,15 @@ function renderQuestion() {
     const promptVal = String(currentQuestion.prompt || '');
     const promptIsMap = isMapVal(promptVal);
     const promptIsVisualFlag = isFlagTokenVal(promptVal);
-    const promptIsVisual = promptIsMap || promptIsVisualFlag;
+    const promptIsAudio = isAudioVal(promptVal);
+    const promptIsVisual = promptIsMap || promptIsVisualFlag || promptIsAudio;
+    const choices = currentQuestion.choices || ['', ''];
+    const choicesAreAudio = choices.some(c => isAudioVal(String(c ?? '')));
     const showPracticeReveal = Boolean(isPracticeMode && isWrong && !isReplaying);
     if (equationCard) {
       equationCard.classList.toggle('has-map-prompt', promptIsMap);
       equationCard.classList.toggle('has-visual-flag-prompt', promptIsVisualFlag);
+      equationCard.classList.toggle('has-audio-prompt', promptIsAudio);
       equationCard.classList.toggle('is-replay-card', Boolean(isReplaying));
       equationCard.classList.toggle('is-practice-paused', Boolean(showPracticeReveal && isPracticeWrongPaused));
     }
@@ -319,11 +360,21 @@ function renderQuestion() {
       quizPromptLabel.textContent = formatConfigLabel(activeCfg);
     }
     if (quizSpeakBtn) {
-      const speakPayload = isSpeechSynthesisSupported() && isPracticeMode && !isReplaying
-        ? getStudyPromptSpeakPayload(activeCfg, currentQuestion, showPracticeReveal)
-        : null;
-      const canSpeak = Boolean(speakPayload && hasSpeechVoiceForLang(speakPayload.lang));
-      quizSpeakBtn.classList.toggle('hidden', !canSpeak);
+      if (isPlaying && !isReplaying && (promptIsAudio || choicesAreAudio)) {
+        const canSpeakAudio = isSpeechSynthesisSupported();
+        quizSpeakBtn.classList.toggle('hidden', !canSpeakAudio);
+        const speakLabel = choicesAreAudio ? 'Replay both audio choices' : 'Replay audio';
+        quizSpeakBtn.title = speakLabel;
+        quizSpeakBtn.setAttribute('aria-label', speakLabel);
+      } else {
+        const speakPayload = isSpeechSynthesisSupported() && isPracticeMode && !isReplaying
+          ? getStudyPromptSpeakPayload(activeCfg, currentQuestion, showPracticeReveal)
+          : null;
+        const canSpeak = Boolean(speakPayload && hasSpeechVoiceForLang(speakPayload.lang));
+        quizSpeakBtn.classList.toggle('hidden', !canSpeak);
+        quizSpeakBtn.title = 'Listen to pronunciation';
+        quizSpeakBtn.setAttribute('aria-label', 'Listen to pronunciation');
+      }
     }
     syncAutoSpeakBtnUI(activeCfg);
     if (quizPracticeNote) {
@@ -339,12 +390,22 @@ function renderQuestion() {
       quizPromptText.classList.toggle('is-flag', isFlagPrompt);
       quizPromptText.classList.toggle('is-map', promptIsMap);
       quizPromptText.classList.toggle('is-visual-flag', promptIsVisualFlag);
+      quizPromptText.classList.toggle('is-audio', promptIsAudio);
       quizPromptText.classList.toggle('is-sentence', !promptIsVisual && !isFlagPrompt && promptVal.length > 26);
       quizPromptText.classList.toggle('is-very-long', !promptIsVisual && !isFlagPrompt && promptVal.length > 42);
       if (promptIsMap) {
         quizPromptText.innerHTML = renderGeoMapSvg(promptVal, { variant: 'prompt' });
       } else if (promptIsVisualFlag) {
         quizPromptText.innerHTML = renderGeoFlagHtml(promptVal, { variant: 'prompt' });
+      } else if (promptIsAudio) {
+        const subText = (isReplaying || showPracticeReveal)
+          ? escapeHtml(getAudioTokenLabel(promptVal))
+          : 'Tap to hear';
+        quizPromptText.innerHTML =
+          `<button type="button" class="audio-prompt-btn" aria-label="Play audio">` +
+          `<span class="audio-prompt-icon" aria-hidden="true">🔊</span>` +
+          `<span class="audio-prompt-sub">${subText}</span>` +
+          `</button>`;
       } else if (promptVal.includes('___')) {
         quizPromptText.innerHTML = renderQuizPromptTextHtml(promptVal);
       } else {
@@ -352,7 +413,6 @@ function renderQuestion() {
       }
     }
     if (quizChoice0Btn && quizChoice1Btn) {
-      const choices = currentQuestion.choices || ['', ''];
       const isFlagChoice = Boolean(activeCfg && activeCfg.isFlagChoice);
       const anyVisualChoice = choices.some(c => isVisualVal(String(c ?? '')));
       const maxChoiceLen = choices.reduce((max, c) => Math.max(max, String(c ?? '').length), 0);
@@ -363,15 +423,27 @@ function renderQuestion() {
         const cText = String(choices[idx] ?? '');
         const choiceIsMap = isMapVal(cText);
         const choiceIsVisualFlag = isFlagTokenVal(cText);
-        const choiceIsVisual = choiceIsMap || choiceIsVisualFlag;
+        const choiceIsAudio = isAudioVal(cText);
+        const choiceIsVisual = choiceIsMap || choiceIsVisualFlag || choiceIsAudio;
         btn.classList.toggle('is-flag', !choiceIsVisual && isFlagChoice);
         btn.classList.toggle('is-map', choiceIsMap);
         btn.classList.toggle('is-visual-flag', choiceIsVisualFlag);
+        btn.classList.toggle('is-audio-choice', choiceIsAudio);
         btn.classList.toggle('is-long', !choiceIsVisual && !isFlagChoice && cText.length > 22);
         if (choiceIsMap) {
           btn.innerHTML = renderGeoMapSvg(cText, { variant: 'choice' });
         } else if (choiceIsVisualFlag) {
           btn.innerHTML = renderGeoFlagHtml(cText, { variant: 'choice' });
+        } else if (choiceIsAudio) {
+          const revealChoiceLabel = Boolean(
+            isReplaying ||
+            showPracticeReveal ||
+            (typedAnswer !== '' && (cText === typedAnswer || (isWrong && cText === String(currentQuestion.answer))))
+          );
+          const tagText = revealChoiceLabel ? escapeHtml(getAudioTokenLabel(cText)) : String(idx + 1);
+          btn.innerHTML =
+            `<span class="audio-choice-icon" aria-hidden="true">🔊</span>` +
+            `<span class="audio-choice-tag">${tagText}</span>`;
         } else {
           btn.textContent = cText;
         }
@@ -389,7 +461,7 @@ function renderQuestion() {
   }
 
   if (equationCard) {
-    equationCard.classList.remove('has-map-prompt', 'is-replay-card', 'is-practice-paused');
+    equationCard.classList.remove('has-map-prompt', 'has-visual-flag-prompt', 'has-audio-prompt', 'is-replay-card', 'is-practice-paused');
   }
 
   if (mathEqGroup) mathEqGroup.classList.remove('hidden');
@@ -496,7 +568,9 @@ function renderOpponentQuestion(oppName, oppStats) {
         ? `<span class="race-opp-mini-flag">${renderGeoVisualHtml(q.prompt, { variant: 'mini' })}</span>`
         : isMapVal(q.prompt)
           ? `<span class="race-opp-mini-map">${renderGeoMapSvg(q.prompt, { variant: 'mini' })}</span>`
-          : escapeHtml(q.prompt);
+          : isAudioVal(q.prompt)
+            ? (isReplaying ? `🔊 ${escapeHtml(getAudioTokenLabel(q.prompt))}` : '🔊')
+            : escapeHtml(q.prompt);
       let ansHtml;
       if (oppStats.activeTyped === '') {
         ansHtml = '?';
@@ -504,6 +578,8 @@ function renderOpponentQuestion(oppName, oppStats) {
         ansHtml = `<span class="race-opp-mini-flag">${renderGeoVisualHtml(oppStats.activeTyped, { variant: 'mini' })}</span>`;
       } else if (isMapVal(oppStats.activeTyped)) {
         ansHtml = `<span class="race-opp-mini-map">${renderGeoMapSvg(oppStats.activeTyped, { variant: 'mini' })}</span>`;
+      } else if (isAudioVal(oppStats.activeTyped)) {
+        ansHtml = isReplaying ? `🔊 ${escapeHtml(getAudioTokenLabel(oppStats.activeTyped))}` : '🔊';
       } else {
         ansHtml = escapeHtml(oppStats.activeTyped);
       }
@@ -751,7 +827,9 @@ function nextQuestion() {
       }
     : null;
   renderQuestion();
-  if (isPlaying && isPracticeMode && !isReplaying && studyAutoSpeak && isSpeechSynthesisSupported()) {
+  if (isPlaying && !isReplaying && isAudioQuestion(currentQuestion)) {
+    playCurrentQuestionAudio({ delayMs: currentGameQuestions.length === 0 ? 0 : 160 });
+  } else if (isPlaying && isPracticeMode && !isReplaying && studyAutoSpeak && isSpeechSynthesisSupported()) {
     const payload = getStudyPromptSpeakPayload(getActiveConfig(), currentQuestion, false);
     if (payload && hasSpeechVoiceForLang(payload.lang)) {
       speakStudyText(payload.text, payload.lang);
@@ -766,6 +844,9 @@ function handleChoiceInput(choiceIdx) {
     return;
   }
   if (quizChoiceLockTimeout) return;
+  if (isAudioQuestion(currentQuestion)) {
+    stopQuizAudioPlayback();
+  }
   const choices = currentQuestion.choices || [];
   if (choiceIdx < 0 || choiceIdx >= choices.length) return;
 
@@ -820,7 +901,12 @@ function handleChoiceInput(choiceIdx) {
     practiceWrongShownAt = Date.now();
     renderQuestion();
     let autoSpoke = false;
-    if (studyAutoSpeak && isSpeechSynthesisSupported()) {
+    if (isAudioQuestion(currentQuestion) && isSpeechSynthesisSupported()) {
+      const correctToken = isAudioVal(currentQuestion.prompt)
+        ? currentQuestion.prompt
+        : String(currentQuestion.answer);
+      autoSpoke = playAudioToken(correctToken, { delayMs: 180 });
+    } else if (studyAutoSpeak && isSpeechSynthesisSupported()) {
       const payload = getStudyPromptSpeakPayload(getActiveConfig(), currentQuestion, true);
       if (payload && hasSpeechVoiceForLang(payload.lang)) {
         speakStudyText(payload.text, payload.lang);
@@ -1153,6 +1239,15 @@ async function startGame(practice = false, raceTargetSession = null) {
   }
   if (!isConfigPlayable(activeCfg)) return;
   const isQuiz = isQuizConfig(activeCfg);
+  if (
+    isQuiz &&
+    Array.isArray(activeCfg.items) &&
+    activeCfg.items[0] &&
+    (isAudioVal(activeCfg.items[0][0]) || isAudioVal(activeCfg.items[0][1])) &&
+    !isSpeechSynthesisSupported()
+  ) {
+    showAppNotice('Audio playback requires Web Speech API support in your browser.', { isError: true });
+  }
 
   const resolvedPlayMode = raceTargetSession
     ? (raceTargetSession.mode === 'all' ? 'all' : '1min')

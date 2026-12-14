@@ -133,6 +133,63 @@ function buildLanguageQuizConfigs() {
     });
   });
 
+  // 20 Kids Audio <-> Alphabet (Aa-Zz) & Numbers (0-20) configs
+  if (typeof KIDS_ALPHABET_BY_LANG !== 'undefined' && typeof KIDS_NUMBERS_BY_LANG !== 'undefined') {
+    const makeAudioToken = (langCode, spoken, label) => `audio:${langCode}:${spoken}|${label}`;
+    QUIZ_LANGUAGES.forEach((lang) => {
+      const alphaRows = KIDS_ALPHABET_BY_LANG[lang.code] || [];
+      const numRows = KIDS_NUMBERS_BY_LANG[lang.code] || [];
+      if (alphaRows.length >= 2) {
+        configs.push({
+          id: `cfg_lang_audio_alpha_${lang.code}`,
+          category: 'lang',
+          langs: [lang.code],
+          type: 'quiz',
+          label: `${lang.flag} 🔊 Audio → Aa`,
+          isFlagPrompt: false,
+          isFlagChoice: true,
+          customParts: KIDS_ALPHABET_PARTS,
+          items: alphaRows.map(([disp, spoken]) => [makeAudioToken(lang.code, spoken, disp), disp])
+        });
+        configs.push({
+          id: `cfg_lang_alpha_audio_${lang.code}`,
+          category: 'lang',
+          langs: [lang.code],
+          type: 'quiz',
+          label: `${lang.flag} Aa → 🔊 Audio`,
+          isFlagPrompt: true,
+          isFlagChoice: false,
+          customParts: KIDS_ALPHABET_PARTS,
+          items: alphaRows.map(([disp, spoken]) => [disp, makeAudioToken(lang.code, spoken, disp)])
+        });
+      }
+      if (numRows.length >= 2) {
+        configs.push({
+          id: `cfg_lang_audio_num_${lang.code}`,
+          category: 'lang',
+          langs: [lang.code],
+          type: 'quiz',
+          label: `${lang.flag} 🔊 Audio → 123`,
+          isFlagPrompt: false,
+          isFlagChoice: true,
+          customParts: KIDS_NUMBERS_PARTS,
+          items: numRows.map(([disp, spoken]) => [makeAudioToken(lang.code, spoken, disp), disp])
+        });
+        configs.push({
+          id: `cfg_lang_num_audio_${lang.code}`,
+          category: 'lang',
+          langs: [lang.code],
+          type: 'quiz',
+          label: `${lang.flag} 123 → 🔊 Audio`,
+          isFlagPrompt: true,
+          isFlagChoice: false,
+          customParts: KIDS_NUMBERS_PARTS,
+          items: numRows.map(([disp, spoken]) => [disp, makeAudioToken(lang.code, spoken, disp)])
+        });
+      }
+    });
+  }
+
   return configs;
 }
 

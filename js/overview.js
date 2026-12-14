@@ -112,7 +112,9 @@ function getOverviewFilterGroups() {
         { tag: 'lang_type:synonym', label: '🔗 Synonym' },
         { tag: 'lang_type:antonym', label: '↔️ Antonym' },
         { tag: 'lang_type:idiom', label: '💭 Idiom' },
-        { tag: 'lang_type:emoji', label: '😀 Emoji' }
+        { tag: 'lang_type:emoji', label: '😀 Emoji' },
+        { tag: 'lang_type:alphabet', label: '🔤 Alphabet' },
+        { tag: 'lang_type:numbers', label: '🔢 Numbers' }
       ]
     },
     {
@@ -204,6 +206,10 @@ function getOverviewConfigTags(cfg) {
       tags.push('lang_type:idiom');
     } else if (baseId.startsWith('cfg_lang_emoji_') || baseId.endsWith('_emoji')) {
       tags.push('lang_type:emoji');
+    } else if (baseId.startsWith('cfg_lang_audio_alpha_') || baseId.startsWith('cfg_lang_alpha_audio_')) {
+      tags.push('lang_type:alphabet');
+    } else if (baseId.startsWith('cfg_lang_audio_num_') || baseId.startsWith('cfg_lang_num_audio_')) {
+      tags.push('lang_type:numbers');
     } else if (baseId.startsWith('cfg_lang_')) {
       tags.push('lang_type:translate');
     }

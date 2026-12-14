@@ -203,7 +203,7 @@ rt.window = rt;
 rt.globalThis = rt;
 vm.createContext(rt);
 
-for (const rel of ['data/geo-map-data.js', 'data/swiss-geo-data.js', 'data/quiz-datasets.js', 'js/geo-maps.js', 'js/quiz-data.js', 'js/quiz-engine.js', 'js/audio-speech.js', 'js/replay.js']) {
+for (const rel of ['data/geo-map-data.js', 'data/swiss-geo-data.js', 'data/quiz-datasets.js', 'data/kids-audio-data.js', 'js/geo-maps.js', 'js/quiz-data.js', 'js/quiz-engine.js', 'js/audio-speech.js', 'js/replay.js']) {
   vm.runInContext(readRoot(rel), rt, { filename: rel });
 }
 
@@ -486,6 +486,11 @@ runCheck('Unified Learn + With filtering in overview.js', () => {
     { id: 'cfg_lang_emoji_de', category: 'lang', langs: ['de'], type: 'quiz' },
     { id: 'cfg_lang_de_emoji', category: 'lang', langs: ['de'], type: 'quiz' },
     { id: 'cfg_lang_emoji_de__p1', parentId: 'cfg_lang_emoji_de', category: 'lang', langs: ['de'], type: 'quiz' },
+    { id: 'cfg_lang_audio_alpha_de', category: 'lang', langs: ['de'], type: 'quiz' },
+    { id: 'cfg_lang_alpha_audio_de', category: 'lang', langs: ['de'], type: 'quiz' },
+    { id: 'cfg_lang_audio_num_de', category: 'lang', langs: ['de'], type: 'quiz' },
+    { id: 'cfg_lang_num_audio_de', category: 'lang', langs: ['de'], type: 'quiz' },
+    { id: 'cfg_lang_audio_alpha_en', category: 'lang', langs: ['en'], type: 'quiz' },
     { id: 'cfg_lang_de_en', category: 'lang', langs: ['de', 'en'], type: 'quiz' },
     { id: 'cfg_lang_en_de', category: 'lang', langs: ['en', 'de'], type: 'quiz' },
     { id: 'cfg_lang_de_pt', category: 'lang', langs: ['de', 'pt'], type: 'quiz' },
@@ -527,7 +532,7 @@ runCheck('Unified Learn + With filtering in overview.js', () => {
   assert.equal(langGroup.dimmed, false);
   assert.deepEqual(
     Array.from(langGroup.options, (o) => o.tag),
-    ['lang_type:translate', 'lang_type:synonym', 'lang_type:antonym', 'lang_type:idiom', 'lang_type:emoji']
+    ['lang_type:translate', 'lang_type:synonym', 'lang_type:antonym', 'lang_type:idiom', 'lang_type:emoji', 'lang_type:alphabet', 'lang_type:numbers']
   );
 
   const isVisible = (id) => ovCtx.isOverviewConfigVisible(sampleConfigs.find((c) => c.id === id));
@@ -575,6 +580,14 @@ runCheck('Unified Learn + With filtering in overview.js', () => {
     {
       tag: 'lang_type:emoji',
       hidden: ['cfg_lang_emoji_de', 'cfg_lang_de_emoji', 'cfg_lang_emoji_de__p1'],
+    },
+    {
+      tag: 'lang_type:alphabet',
+      hidden: ['cfg_lang_audio_alpha_de', 'cfg_lang_alpha_audio_de', 'cfg_lang_audio_alpha_en'],
+    },
+    {
+      tag: 'lang_type:numbers',
+      hidden: ['cfg_lang_audio_num_de', 'cfg_lang_num_audio_de'],
     },
     {
       tag: 'lang_type:translate',
@@ -1451,6 +1464,214 @@ await runAsyncCheck('Swiss Cantons configs, flag SVGs, canton maps, overview fil
   assert.equal(boardCard.renderLeaderboardCard([{ rank: 1, username: 'Helvetia', score: 40 }], 'cfg_geo_ch_flag_canton').type, 'div');
   assert.equal(boardCard.renderLeaderboardCard([{ rank: 1, username: 'Helvetia', score: 40 }], 'cfg_geo_ch_canton_flag').type, 'div');
   assert.equal(boardCard.renderLeaderboardCard([{ rank: 1, username: 'Helvetia', score: 40 }], 'cfg_geo_ch_map_canton').type, 'div');
+});
+
+// 15. Kids Alphabet & Numbers audio configs, mini-parts, auto-sequence & OG cards
+await runAsyncCheck('Kids Alphabet & Numbers audio configs, mini-parts, auto-sequence & OG cards', async () => {
+  const [common, boardCard, labelsMod] = await Promise.all([
+    import('../lib/og/common.js'),
+    import('../lib/og/leaderboard-card.js'),
+    import('../lib/config-labels.js'),
+  ]);
+
+  const langCodes = ['en', 'pt', 'es', 'fr', 'de'];
+  const expectedAlphaParts = [
+    { label: 'Vowels', len: 5 },
+    { label: 'B–J', len: 7 },
+    { label: 'K–R', len: 7 },
+    { label: 'S–Z', len: 7 },
+  ];
+  const expectedNumParts = [
+    { label: '0–5', len: 6 },
+    { label: '6–10', len: 5 },
+    { label: '11–15', len: 5 },
+    { label: '16–20', len: 5 },
+  ];
+
+  for (const code of langCodes) {
+    const suites = [
+      { id: `cfg_lang_audio_alpha_${code}`, expectedLen: 26, parts: expectedAlphaParts, isPromptAudio: true },
+      { id: `cfg_lang_alpha_audio_${code}`, expectedLen: 26, parts: expectedAlphaParts, isPromptAudio: false },
+      { id: `cfg_lang_audio_num_${code}`, expectedLen: 21, parts: expectedNumParts, isPromptAudio: true },
+      { id: `cfg_lang_num_audio_${code}`, expectedLen: 21, parts: expectedNumParts, isPromptAudio: false },
+    ];
+    for (const s of suites) {
+      const cfg = rt.getConfigById(s.id);
+      assert.ok(cfg, `Missing kids audio config: ${s.id}`);
+      assert.equal(cfg.category, 'lang');
+      assert.deepEqual(Array.from(cfg.langs), [code]);
+      assert.equal(cfg.items.length, s.expectedLen);
+
+      const parts = rt.getPartsForBaseQuizConfig(cfg);
+      assert.equal(parts.length, 4, `${s.id} should have 4 mini-parts`);
+      const unionIdx = new Set();
+      parts.forEach((p, idx) => {
+        assert.equal(p.label, s.parts[idx].label);
+        assert.equal(p.indices.length, s.parts[idx].len);
+        p.indices.forEach((i) => unionIdx.add(i));
+        const miniCfg = rt.getConfigById(`${s.id}_p${idx + 1}`);
+        assert.ok(miniCfg && miniCfg.isMini, `Missing mini-config ${s.id}_p${idx + 1}`);
+        assert.equal(miniCfg.partLabel, s.parts[idx].label);
+        assert.equal(miniCfg.items.length, s.parts[idx].len);
+        const dMiniIdx = rt.sampleQuizDistractorIndex(miniCfg, 0);
+        const qMini = rt.buildQuizQuestionFromIndices(miniCfg, 0, dMiniIdx, 0);
+        assert.notEqual(qMini.choices[0], qMini.choices[1], `${miniCfg.id}[0] duplicate choices`);
+      });
+      assert.equal(unionIdx.size, s.expectedLen, `${s.id} mini-parts union should cover all ${s.expectedLen} items`);
+
+      for (let qIdx = 0; qIdx < cfg.items.length; qIdx++) {
+        const dIdx = rt.sampleQuizDistractorIndex(cfg, qIdx);
+        const q = rt.buildQuizQuestionFromIndices(cfg, qIdx, dIdx, qIdx % 2);
+        assert.notEqual(q.choices[0], q.choices[1], `${s.id}[${qIdx}] duplicate choices`);
+      }
+
+      assert.ok(labelsMod.QUIZ_CONFIG_LABELS[s.id], `Missing QUIZ_CONFIG_LABELS for ${s.id}`);
+      assert.ok(common.QUIZ_PREVIEW_SAMPLES[s.id], `Missing QUIZ_PREVIEW_SAMPLES for ${s.id}`);
+      assert.equal(boardCard.renderLeaderboardCard([{ rank: 1, username: 'Kid', score: 25 }], s.id).type, 'div');
+    }
+  }
+
+  assert.deepEqual(
+    [1, 2, 3, 4].map((n) => labelsMod.getMiniPartLabel('cfg_lang_audio_alpha_en', n)),
+    ['Vowels', 'B–J', 'K–R', 'S–Z']
+  );
+  assert.deepEqual(
+    [1, 2, 3, 4].map((n) => labelsMod.getMiniPartLabel('cfg_lang_num_audio_fr', n)),
+    ['0–5', '6–10', '11–15', '16–20']
+  );
+  assert.equal(labelsMod.formatConfigId('cfg_lang_audio_alpha_pt_p1'), '🇧🇷 🔊 Audio → Aa · Vowels');
+  assert.equal(labelsMod.formatConfigId('cfg_lang_num_audio_de_p4'), '🇩🇪 123 → 🔊 Audio · 16–20');
+
+  // Audio token helpers & review formatting
+  assert.equal(rt.isAudioToken('audio:pt:bê|Bb'), true);
+  assert.equal(rt.isAudioToken('chflag:ZH'), false);
+  const parsedTok = rt.parseAudioToken('audio:de:sieben|7');
+  assert.deepEqual({ ...parsedTok }, { lang: 'de', spoken: 'sieben', label: '7' });
+  assert.equal(rt.formatQuizAnswerText('audio:fr:hache|Hh'), '🔊 Hh');
+  assert.ok(rt.renderInlineQuizValHtml('audio:es:cinco|5', true).includes('review-slot-audio'));
+
+  const alphaCfg = rt.getConfigById('cfg_lang_audio_alpha_pt');
+  const alphaQ0 = rt.buildQuizQuestionFromIndices(alphaCfg, 7, 1, 0);
+  assert.deepEqual({ ...rt.getStudyReviewSpeakPayload(alphaCfg, alphaQ0) }, { text: 'agá', lang: 'pt' });
+
+  const numRevCfg = rt.getConfigById('cfg_lang_num_audio_de');
+  const numQ7 = rt.buildQuizQuestionFromIndices(numRevCfg, 7, 2, 1);
+  assert.deepEqual({ ...rt.getStudyReviewSpeakPayload(numRevCfg, numQ7) }, { text: 'sieben', lang: 'de' });
+
+  // Time Attack decks for small 5-item mini-sets & full sets avoid consecutive repeats
+  for (const miniId of ['cfg_lang_audio_alpha_en_p1', 'cfg_lang_num_audio_es_p2']) {
+    const miniCfg = rt.getConfigById(miniId);
+    assert.equal(rt.getAllModeTargetCount(miniCfg, 60), 60);
+    const deck = rt.buildAllModeDeck(miniCfg, 60);
+    assert.equal(deck.length, 60);
+    assert.equal(new Set(deck).size, 5);
+    for (let i = 1; i < deck.length; i++) {
+      assert.notEqual(deck[i], deck[i - 1], `Cycled ${miniId} deck should avoid consecutive repeats`);
+    }
+  }
+
+  // Replay encode/decode round-trip for Audio -> Aa and 123 -> Audio
+  const audioReplayParam = rt.encodeReplayParam({
+    username: 'Leo',
+    configId: 'cfg_lang_audio_alpha_pt',
+    score: 1,
+    right: 1,
+    wrong: 0,
+    durationMs: 4000,
+    questions: [{ ...alphaQ0, expected: alphaQ0.answer, answers: [alphaQ0.answer], wrongAnswers: [], right: 1, wrong: 0, durationMs: 850 }],
+  });
+  const audioReplayDecoded = await rt.decodeReplayParam(audioReplayParam);
+  assert.equal(audioReplayDecoded.configId, 'cfg_lang_audio_alpha_pt');
+  assert.equal(audioReplayDecoded.questions[0].prompt, 'audio:pt:agá|Hh');
+  assert.equal(audioReplayDecoded.questions[0].expected, 'Hh');
+
+  const choiceAudioReplayParam = rt.encodeReplayParam({
+    username: 'Mia',
+    configId: 'cfg_lang_num_audio_de',
+    score: 1,
+    right: 1,
+    wrong: 0,
+    durationMs: 4000,
+    questions: [{ ...numQ7, expected: numQ7.answer, answers: [numQ7.answer], wrongAnswers: [], right: 1, wrong: 0, durationMs: 950 }],
+  });
+  const choiceAudioDecoded = await rt.decodeReplayParam(choiceAudioReplayParam);
+  assert.equal(choiceAudioDecoded.configId, 'cfg_lang_num_audio_de');
+  assert.equal(choiceAudioDecoded.questions[0].prompt, '7');
+  assert.equal(choiceAudioDecoded.questions[0].expected, 'audio:de:sieben|7');
+
+  // Auto-sequence playback order & cancellation with mocked SpeechSynthesis
+  const spokenEvents = [];
+  const activeIndices = [];
+  let seqCompleted = false;
+  let cancelCount = 0;
+  function FakeUtterance(text) {
+    this.text = text;
+    this.lang = '';
+    this.rate = 1;
+    this.voice = null;
+    this.onend = null;
+    this.onerror = null;
+  }
+  const speechCtx = {
+    STUDY_LANGUAGE_META,
+    isSoundEnabled: true,
+    setTimeout,
+    clearTimeout,
+    SpeechSynthesisUtterance: FakeUtterance,
+    speechSynthesis: {
+      getVoices: () => [{ lang: 'fr-FR', name: 'French', default: true }],
+      cancel: () => { cancelCount += 1; },
+      speak: (utt) => {
+        spokenEvents.push({ text: utt.text, lang: utt.lang });
+        setTimeout(() => { if (utt.onend) utt.onend(); }, 5);
+      },
+    },
+    window: {},
+    globalThis: {},
+  };
+  speechCtx.window = speechCtx;
+  speechCtx.globalThis = speechCtx;
+  vm.createContext(speechCtx);
+  vm.runInContext(readRoot('js/audio-speech.js'), speechCtx, { filename: 'js/audio-speech.js' });
+
+  await new Promise((resolve) => {
+    const ok = speechCtx.playAudioChoiceSequence(['audio:fr:trois|3', 'audio:fr:sept|7'], {
+      delayMs: 0,
+      gapMs: 10,
+      onChoiceActive: (idx) => activeIndices.push(idx),
+      onComplete: () => {
+        seqCompleted = true;
+        resolve();
+      },
+    });
+    assert.equal(ok, true);
+  });
+  assert.equal(seqCompleted, true);
+  assert.deepEqual(spokenEvents, [
+    { text: 'trois', lang: 'fr-FR' },
+    { text: 'sept', lang: 'fr-FR' },
+  ]);
+  assert.deepEqual(activeIndices, [0, -1, 1, -1]);
+
+  // Verify stopQuizAudioPlayback cancels a queued second choice before it speaks
+  const cancelEvents = [];
+  speechCtx.speechSynthesis.speak = (utt) => {
+    cancelEvents.push(utt.text);
+    setTimeout(() => { if (utt.onend) utt.onend(); }, 5);
+  };
+  let cancelledSeqCompleted = false;
+  speechCtx.playAudioChoiceSequence(['audio:es:uno|1', 'audio:es:dos|2'], {
+    delayMs: 0,
+    gapMs: 40,
+    onComplete: () => { cancelledSeqCompleted = true; },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  const cancelBefore = cancelCount;
+  speechCtx.stopQuizAudioPlayback();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(cancelEvents, ['uno']);
+  assert.equal(cancelledSeqCompleted, false);
+  assert.ok(cancelCount > cancelBefore);
 });
 
 console.log('');
