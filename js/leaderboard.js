@@ -596,6 +596,9 @@ function renderLeaderboard(options = {}) {
   if (viewedUserId && userView && userView.classList.contains('active')) {
     renderUserPage();
   }
+  if (typeof renderStatsPage === 'function' && typeof statsView !== 'undefined' && statsView && statsView.classList.contains('active')) {
+    renderStatsPage();
+  }
 }
 
 function resolveUsernameForUserId(targetUserId, fallback = '') {
@@ -631,6 +634,7 @@ function openUserPage(targetUserId, fallbackName = '', targetMode = null) {
   }
   homeView.classList.remove('active');
   gameView.classList.remove('active');
+  if (typeof statsView !== 'undefined' && statsView) statsView.classList.remove('active');
   userView.classList.add('active');
   renderUserPage();
 }

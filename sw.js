@@ -1,4 +1,4 @@
-const CACHE_NAME = 'math-leaderboard-v102';
+const CACHE_NAME = 'math-leaderboard-v103';
 const STUDY_DATA_CACHE = 'math-leaderboard-study-data-v1';
 const GEO_FLAGS_CACHE = 'math-leaderboard-geo-flags-v1';
 const APP_SHELL = [
@@ -22,6 +22,7 @@ const APP_SHELL = [
   './js/firebase.js',
   './js/review.js',
   './js/overview.js',
+  './js/stats.js',
   './js/replay.js',
   './js/game.js',
   './js/pwa-ui.js',

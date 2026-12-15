@@ -68,6 +68,7 @@ const CLASSIC_CLIENT_SCRIPTS = [
   'js/firebase.js',
   'js/review.js',
   'js/overview.js',
+  'js/stats.js',
   'js/replay.js',
   'js/game.js',
   'js/pwa-ui.js',
@@ -103,6 +104,7 @@ runCheck('Script syntax & global lexical non-collision check', () => {
     'js/firebase.js',
     'js/review.js',
     'js/overview.js',
+    'js/stats.js',
     'js/replay.js',
     'js/game.js',
     'js/pwa-ui.js',
@@ -1933,6 +1935,142 @@ await runAsyncCheck('Typed Answer mode: eligibility, prefix-of-any-word trie, ha
 
   const ogHomeTree = JSON.stringify(homeCardMod.renderHomeOverviewCard({ activeGames: 1, uniquePlayers: 1, featuredGames: [] }, 'all_type'));
   assert.ok(ogHomeTree.includes('Time Attack'));
+});
+
+// Global Stats page, computeGlobalStats(), middleware & OG card check
+await runAsyncCheck('Global Stats aggregation, HTML link, middleware & OG card', async () => {
+  const indexHtml = readRoot('index.html');
+  assert.ok(indexHtml.includes('id="open-stats-link"'), 'Missing #open-stats-link in index.html');
+  assert.ok(indexHtml.includes('id="stats-view"'), 'Missing #stats-view in index.html');
+
+  const statsCtx = {
+    window: {},
+    globalThis: {},
+    document: {},
+    navigator: {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    resolveConfigIdAlias: (id) => resolveConfigIdAlias(id),
+    isMiniConfig: (c) => Boolean(c && (c.isMini || c.parentId)),
+    getConfigCategory: (c) => (c && c.category) || 'math',
+    isTypedEligibleConfig: (c) => Boolean(c && c.category !== 'math'),
+    formatConfigLabel: (c) => (c && c.label) || (c && c.id) || '',
+    getCategoryIcon: (cat) => ({ math: '🔢', geo: '🌍', lang: '💬', study: '🎓', other: '🧩' }[cat] || '🔢'),
+  };
+  statsCtx.window = statsCtx;
+  statsCtx.globalThis = statsCtx;
+  vm.createContext(statsCtx);
+  vm.runInContext(readRoot('js/stats.js'), statsCtx, { filename: 'js/stats.js' });
+
+  const now = 1760000000000;
+  const sampleConfigs = [
+    { id: 'cfg_add-sub_0_10_0_10_0_20', category: 'math', type: 'math' },
+    { id: 'cfg_geo_flag_country', category: 'geo', type: 'quiz', label: 'Flag → Country' },
+    { id: 'cfg_geo_flag_country_p1', category: 'geo', type: 'quiz', parentId: 'cfg_geo_flag_country', isMini: true, label: 'Flag → Country · Americas' },
+    { id: 'cfg_lang_pt_en', category: 'lang', type: 'quiz', label: 'PT → EN' },
+  ];
+  const sampleMaps = {
+    '1min': {
+      'cfg_add-sub_0_10_0_10_0_20': {
+        u1: { userId: 'u1', username: 'Ada', score: 25, right: 25, wrong: 0, durationMs: 60000, updatedAt: now - 3600 * 1000, hasReplay: true },
+        u2: { userId: 'u2', username: 'Bob', score: 25, right: 26, wrong: 1, durationMs: 60000, updatedAt: now - 2 * 24 * 3600 * 1000 },
+      },
+      'cfg_geo_flag_country': {
+        u1: { userId: 'u1', username: 'Ada', score: 18, right: 19, wrong: 1, durationMs: 60000, updatedAt: now - 10 * 24 * 3600 * 1000, hasReplay: true },
+      },
+    },
+    all: {
+      'cfg_geo_flag_country_p1': {
+        u3: { userId: 'u3', username: 'Cleo', durationMs: 42100, right: 60, wrong: 1, targetCount: 60, updatedAt: now - 5000, hasReplay: true },
+      },
+    },
+    '1min_type': {
+      'cfg_lang_pt_en': {
+        u1: { userId: 'u1', username: 'Ada', score: 30, right: 30, wrong: 0, durationMs: 60000, updatedAt: now - 10000 },
+      },
+    },
+    all_type: {},
+  };
+
+  const allStats = statsCtx.computeGlobalStats({
+    mode: 'all_modes',
+    scope: 'all',
+    now,
+    maps: sampleMaps,
+    configList: sampleConfigs,
+    cloudConfigIds: new Set(['cfg_add-sub_0_10_0_10_0_20', 'cfg_mul_2_9_2_9_4_81']),
+  });
+
+  assert.equal(allStats.activeLeaderboards, 4);
+  assert.equal(allStats.uniqueGamesPlayed, 4);
+  assert.equal(allStats.customMathConfigs, 1);
+  assert.equal(allStats.uniquePlayers, 3);
+  assert.equal(allStats.totalEntries, 5);
+  assert.equal(allStats.replayEntries, 3);
+  assert.equal(allStats.flawlessEntries, 2);
+  assert.equal(allStats.totalRight, 160);
+  assert.equal(allStats.totalWrong, 3);
+  assert.equal(allStats.totalAnswers, 163);
+  assert.equal(allStats.accuracyPct, 98.2);
+  // u1 and u2 tied at #1 on math 1min, u1 also #1 on geo 1min and lang 1min_type -> 3 crowns
+  assert.equal(allStats.topPlayers[0].userId, 'u1');
+  assert.equal(allStats.topPlayers[0].crowns, 3);
+  assert.equal(allStats.records.best1Min.score, 25);
+  assert.equal(allStats.records.best1MinTyped.score, 30);
+  assert.equal(allStats.records.fastestAll.durationMs, 42100);
+  assert.equal(allStats.latestEntries[0].userId, 'u3');
+
+  const fullOnlyStats = statsCtx.computeGlobalStats({
+    mode: 'all_modes',
+    scope: 'full',
+    now,
+    maps: sampleMaps,
+    configList: sampleConfigs,
+    cloudConfigIds: new Set(),
+  });
+  assert.equal(fullOnlyStats.activeLeaderboards, 3);
+  assert.equal(fullOnlyStats.totalEntries, 4);
+
+  const singleModeStats = statsCtx.computeGlobalStats({
+    mode: 'all',
+    scope: 'all',
+    now,
+    maps: sampleMaps,
+    configList: sampleConfigs,
+    cloudConfigIds: new Set(),
+  });
+  assert.equal(singleModeStats.activeLeaderboards, 1);
+  assert.equal(singleModeStats.uniquePlayers, 1);
+
+  const [mwMod, statsCardMod] = await Promise.all([
+    import('../middleware.js'),
+    import('../lib/og/stats-card.js'),
+  ]);
+
+  const mwStats = await mwMod.default(new Request('https://math-leaderboard.vercel.app/?stats=1'));
+  const mwStatsHtml = await mwStats.text();
+  assert.ok(mwStatsHtml.includes('Global Stats — 1-Minute Quiz'));
+  assert.ok(mwStatsHtml.includes('/api/og?stats=1'));
+
+  const mwStatsAll = await mwMod.default(new Request('https://math-leaderboard.vercel.app/?stats=1&mode=all'));
+  const mwStatsAllHtml = await mwStatsAll.text();
+  assert.ok(mwStatsAllHtml.includes('Global Stats (Time Attack) — 1-Minute Quiz'));
+  assert.ok(mwStatsAllHtml.includes('/api/og?stats=1&amp;mode=all'));
+
+  const ogStatsData = statsCardMod.computeGlobalStatsFromMaps({
+    boardsByMode: sampleMaps,
+    cloudConfigs: { 'cfg_mul_2_9_2_9_4_81': {} },
+    modeFilter: 'all_modes',
+    now,
+  });
+  assert.equal(ogStatsData.activeLeaderboards, 4);
+  assert.equal(ogStatsData.uniquePlayers, 3);
+  assert.equal(ogStatsData.totalEntries, 5);
+
+  const ogStatsTree = JSON.stringify(statsCardMod.renderStatsCard(ogStatsData));
+  assert.ok(ogStatsTree.includes('GLOBAL STATS'));
+  assert.ok(ogStatsTree.includes('Leaderboards'));
+  assert.ok(ogStatsTree.includes('Ranked Entries'));
+  assert.ok(ogStatsTree.includes('Topics Breakdown'));
 });
 
 console.log('');

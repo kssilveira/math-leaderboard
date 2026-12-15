@@ -470,6 +470,83 @@
       </section>
     </section>
 
+    <!-- GLOBAL STATS VIEW -->
+    <section id="stats-view" class="view" aria-live="polite">
+      <div class="result-banner stats-banner">
+        <div id="stats-page-label" class="result-score-label">Global Stats</div>
+        <div id="stats-page-title" class="result-score-value stats-page-title">1-Min Quiz</div>
+        <div id="stats-page-subtitle" class="result-score-detail">Syncing global stats…</div>
+        <div class="result-actions">
+          <button id="close-stats-page-btn" class="mini-action-btn" type="button">← Leaderboards</button>
+          <button id="share-stats-page-btn" class="mini-action-btn" type="button">🔗 Share Stats</button>
+        </div>
+      </div>
+
+      <section class="leaderboard-card stats-overview-card">
+        <div class="leaderboard-header">
+          <h2>Global Overview</h2>
+          <span id="stats-overview-badge" class="badge">All Modes</span>
+        </div>
+
+        <div id="stats-mode-tabs" class="review-tabs stats-mode-tabs" role="tablist" aria-label="Filter stats by mode">
+          <button type="button" id="stats-mode-all-modes-btn" class="pill-btn active" role="tab" aria-selected="true">🌐 All Modes</button>
+          <button type="button" id="stats-mode-1min-btn" class="pill-btn" role="tab" aria-selected="false">⏱️ 1-Min</button>
+          <button type="button" id="stats-mode-all-btn" class="pill-btn" role="tab" aria-selected="false">🏁 60 Qs</button>
+          <button type="button" id="stats-mode-1min-type-btn" class="pill-btn" role="tab" aria-selected="false">⌨️ 1-Min Typed</button>
+          <button type="button" id="stats-mode-all-type-btn" class="pill-btn" role="tab" aria-selected="false">⌨️ 60 Qs Typed</button>
+        </div>
+
+        <div id="stats-scope-tabs" class="scope-tabs" role="tablist" aria-label="Filter all, full, or mini games">
+          <button type="button" id="stats-scope-all-btn" class="pill-btn scope-pill active" role="tab" aria-selected="true">All</button>
+          <button type="button" id="stats-scope-full-btn" class="pill-btn scope-pill" role="tab" aria-selected="false">Full Games</button>
+          <button type="button" id="stats-scope-mini-btn" class="pill-btn scope-pill" role="tab" aria-selected="false">Mini Games</button>
+        </div>
+
+        <div id="stats-kpi-grid" class="stats-kpi-grid"></div>
+      </section>
+
+      <section id="stats-modes-card" class="leaderboard-card">
+        <div class="leaderboard-header">
+          <h2>By Mode</h2>
+          <span id="stats-modes-badge" class="badge">4 modes</span>
+        </div>
+        <ol id="stats-modes-list" class="review-list stats-breakdown-list"></ol>
+      </section>
+
+      <section id="stats-topics-card" class="leaderboard-card">
+        <div class="leaderboard-header">
+          <h2>By Topic</h2>
+          <span id="stats-topics-badge" class="badge">5 topics</span>
+        </div>
+        <ol id="stats-topics-list" class="review-list stats-breakdown-list"></ol>
+      </section>
+
+      <section id="stats-activity-card" class="leaderboard-card">
+        <div class="leaderboard-header">
+          <h2>Recent Personal Bests</h2>
+          <span id="stats-activity-badge" class="badge">0 recent</span>
+        </div>
+        <svg id="stats-activity-chart" class="stats-activity-chart" viewBox="0 0 360 96" aria-label="Weekly personal bests chart"></svg>
+        <div id="stats-activity-meta" class="stats-activity-meta">Last 12 weeks</div>
+      </section>
+
+      <section id="stats-highlights-card" class="leaderboard-card">
+        <div class="leaderboard-header">
+          <h2>Global Highlights</h2>
+          <span id="stats-highlights-badge" class="badge">Top 10</span>
+        </div>
+        <div class="review-tabs" role="tablist" aria-label="Stats highlights tabs">
+          <button type="button" id="stats-tab-popular-btn" class="pill-btn active" role="tab" aria-selected="true">🔥 Popular</button>
+          <button type="button" id="stats-tab-players-btn" class="pill-btn" role="tab" aria-selected="false">👑 Top Players</button>
+          <button type="button" id="stats-tab-records-btn" class="pill-btn" role="tab" aria-selected="false">⚡ Records</button>
+          <button type="button" id="stats-tab-latest-btn" class="pill-btn" role="tab" aria-selected="false">🕒 Latest</button>
+        </div>
+        <ol id="stats-highlights-list" class="review-list stats-highlights-list"></ol>
+      </section>
+
+      <p class="stats-footnote">Counts reflect personal-best entries recorded on global leaderboards.</p>
+    </section>
+
     <!-- GAME VIEW -->
     <section id="game-view" class="view" aria-live="polite">
       <div id="replay-result-banner" class="result-banner hidden">
@@ -644,6 +721,8 @@
           <a href="https://groups.google.com/g/1-min-math-testers" target="_blank" rel="noopener noreferrer">Test Android App</a>
           <span class="footer-sep" aria-hidden="true">·</span>
         </span>
+        <a id="open-stats-link" href="?stats=1">Stats</a>
+        <span class="footer-sep" aria-hidden="true">·</span>
         <a href="privacy.html">Privacy Policy</a>
       </div>
     </footer>
@@ -666,6 +745,7 @@
   <script defer src="js/firebase.js"></script>
   <script defer src="js/review.js"></script>
   <script defer src="js/overview.js"></script>
+  <script defer src="js/stats.js"></script>
   <script defer src="js/replay.js"></script>
   <script defer src="js/game.js"></script>
   <script defer src="js/pwa-ui.js"></script>

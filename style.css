@@ -3112,3 +3112,197 @@ body.game-landscape #game-view.is-typed-mode .quiz-keyboard.is-morse .kb-key {
   min-height: 52px;
   font-size: 1.7rem;
 }
+
+/* Global Stats Page */
+.stats-page-title {
+  font-size: 1.45rem;
+}
+
+.stats-mode-tabs {
+  margin-bottom: 2px;
+}
+
+.stats-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.stats-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.stats-kpi-card.is-highlight {
+  background: var(--primary-light);
+  border-color: var(--primary-border);
+}
+
+.stats-kpi-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.stats-kpi-value {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.stats-kpi-card.is-highlight .stats-kpi-value {
+  color: var(--primary);
+}
+
+.stats-kpi-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+.stats-breakdown-list,
+.stats-highlights-list {
+  max-height: none;
+  overflow: visible;
+}
+
+.stats-breakdown-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.stats-breakdown-row.clickable,
+.stats-highlight-row.clickable {
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+
+.stats-breakdown-row.clickable:active,
+.stats-highlight-row.clickable:active {
+  transform: scale(0.99);
+}
+
+.stats-breakdown-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stats-breakdown-name {
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.stats-breakdown-meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-bar-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.stats-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+.stats-activity-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.stats-activity-meta {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-highlight-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.stats-hl-main {
+  font-weight: 700;
+  font-size: 0.84rem;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats-hl-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.stats-hl-title {
+  font-weight: 700;
+  font-size: 0.84rem;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats-hl-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats-hl-val {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.stats-hl-val.is-primary {
+  color: var(--primary);
+  font-weight: 800;
+}
+
+.stats-footnote {
+  text-align: center;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  padding: 2px 6px 4px;
+}

@@ -1576,6 +1576,7 @@ async function startGame(practice = false, raceTargetSession = null) {
   deleteUserBtn.classList.add('hidden');
   updateInstallBtnVisibility();
   if (userView) userView.classList.remove('active');
+  if (typeof statsView !== 'undefined' && statsView) statsView.classList.remove('active');
   homeView.classList.remove('active');
   gameView.classList.add('active');
   updateLandscapeToggleUI();

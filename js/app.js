@@ -280,6 +280,7 @@ const shareConfigBtn = document.getElementById('share-config-btn');
 
 const homeView = document.getElementById('home-view');
 const userView = document.getElementById('user-view');
+const statsView = document.getElementById('stats-view');
 const gameView = document.getElementById('game-view');
 const openMyProfileBtn = document.getElementById('open-my-profile-btn');
 const overviewShareUserBtn = document.getElementById('overview-share-user-btn');
@@ -785,6 +786,75 @@ if (userFilterToggleBtn) {
     renderUserPage();
   });
 }
+
+const openStatsLink = document.getElementById('open-stats-link');
+const closeStatsPageBtn = document.getElementById('close-stats-page-btn');
+const shareStatsPageBtn = document.getElementById('share-stats-page-btn');
+const statsModeAllModesBtn = document.getElementById('stats-mode-all-modes-btn');
+const statsMode1MinBtn = document.getElementById('stats-mode-1min-btn');
+const statsModeAllBtn = document.getElementById('stats-mode-all-btn');
+const statsMode1MinTypeBtn = document.getElementById('stats-mode-1min-type-btn');
+const statsModeAllTypeBtn = document.getElementById('stats-mode-all-type-btn');
+const statsScopeAllBtn = document.getElementById('stats-scope-all-btn');
+const statsScopeFullBtn = document.getElementById('stats-scope-full-btn');
+const statsScopeMiniBtn = document.getElementById('stats-scope-mini-btn');
+const statsTabPopularBtn = document.getElementById('stats-tab-popular-btn');
+const statsTabPlayersBtn = document.getElementById('stats-tab-players-btn');
+const statsTabRecordsBtn = document.getElementById('stats-tab-records-btn');
+const statsTabLatestBtn = document.getElementById('stats-tab-latest-btn');
+
+if (openStatsLink) {
+  openStatsLink.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (typeof openStatsPage === 'function') openStatsPage();
+  });
+}
+if (closeStatsPageBtn) {
+  closeStatsPageBtn.addEventListener('click', () => {
+    if (typeof closeStatsPage === 'function') closeStatsPage(null);
+  });
+}
+if (shareStatsPageBtn) {
+  shareStatsPageBtn.addEventListener('click', () => {
+    if (typeof copyStatsPageLink === 'function') copyStatsPageLink(shareStatsPageBtn);
+  });
+}
+[
+  [statsModeAllModesBtn, 'all_modes'],
+  [statsMode1MinBtn, '1min'],
+  [statsModeAllBtn, 'all'],
+  [statsMode1MinTypeBtn, '1min_type'],
+  [statsModeAllTypeBtn, 'all_type']
+].forEach(([btn, modeVal]) => {
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    statsPageMode = modeVal;
+    if (typeof renderStatsPage === 'function') renderStatsPage();
+  });
+});
+[
+  [statsScopeAllBtn, 'all'],
+  [statsScopeFullBtn, 'full'],
+  [statsScopeMiniBtn, 'mini']
+].forEach(([btn, scopeVal]) => {
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    statsPageScope = scopeVal;
+    if (typeof renderStatsPage === 'function') renderStatsPage();
+  });
+});
+[
+  [statsTabPopularBtn, 'popular'],
+  [statsTabPlayersBtn, 'players'],
+  [statsTabRecordsBtn, 'records'],
+  [statsTabLatestBtn, 'latest']
+].forEach(([btn, tabVal]) => {
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    statsHighlightTab = tabVal;
+    if (typeof renderStatsPage === 'function') renderStatsPage();
+  });
+});
 
 if (overviewToggleBtn) {
   overviewToggleBtn.addEventListener('click', () => {

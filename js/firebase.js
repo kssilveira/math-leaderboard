@@ -204,6 +204,8 @@ async function syncFromFirebase() {
     const urlReplayParam = initialParams.get('replay');
     const urlUserParam = initialParams.get('user');
     const urlConfigParam = initialParams.get('config');
+    const urlStatsParam = initialParams.get('stats');
+    const hasUrlStats = Boolean(urlStatsParam && urlStatsParam !== '0' && urlStatsParam !== 'false');
 
     if (
       urlReplayParam &&
@@ -220,7 +222,7 @@ async function syncFromFirebase() {
     const typedTimeLeaderboardsPromise = fetch(`${FIREBASE_DB_URL}/typedTimeLeaderboards.json`).catch(() => null);
     let fullSyncApplied = false;
 
-    if (!urlUserParam && !urlReplayParam && activeConfigId) {
+    if (!urlUserParam && !urlReplayParam && !hasUrlStats && activeConfigId) {
       const initialConfigId = activeConfigId;
       const initialMc = getFirebaseModeConfig(activeGameMode);
       if (initialMc.isSupported()) {
@@ -471,6 +473,9 @@ async function syncFromFirebase() {
       preloadStudyConfigInBackground(activeConfigId);
     }
     checkUrlReplayOnLoad();
+    if (typeof renderStatsPage === 'function' && typeof statsView !== 'undefined' && statsView && statsView.classList.contains('active')) {
+      renderStatsPage();
+    }
 
     backfillLocalBestToLeaderboard()
       .then((didBackfill) => {
@@ -481,10 +486,16 @@ async function syncFromFirebase() {
           renderConfigsUI();
           renderLeaderboard();
         }
+        if (typeof renderStatsPage === 'function' && typeof statsView !== 'undefined' && statsView && statsView.classList.contains('active')) {
+          renderStatsPage();
+        }
       })
       .catch(() => {});
   } catch (err) {
     console.error('Failed to sync with Firebase:', err);
+    if (typeof hasHandledInitialUrlReplay !== 'undefined' && !hasHandledInitialUrlReplay && typeof checkUrlReplayOnLoad === 'function') {
+      checkUrlReplayOnLoad();
+    }
   }
 }
 

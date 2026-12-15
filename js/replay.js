@@ -269,12 +269,28 @@ async function copyUserPageLink(targetUserId, targetUsername, btnEl, mode = null
   await copyUrlWithFeedback(url, btnEl);
 }
 
+async function copyStatsPageLink(btnEl, mode = null) {
+  const rawMode = mode !== null && mode !== undefined
+    ? mode
+    : (typeof statsPageMode !== 'undefined' ? statsPageMode : 'all_modes');
+  const params = new URLSearchParams();
+  params.set('stats', '1');
+  if (rawMode && rawMode !== 'all_modes') {
+    const resolvedMode = typeof normalizeGameMode === 'function' ? normalizeGameMode(rawMode) : rawMode;
+    params.set('mode', resolvedMode);
+  }
+  const url = `${getShareBaseUrl()}?${params.toString()}`;
+  await copyUrlWithFeedback(url, btnEl);
+}
+
 async function checkUrlReplayOnLoad() {
   if (hasHandledInitialUrlReplay) return;
   const params = new URLSearchParams(window.location.search);
   const replayParam = params.get('replay');
   const configParam = params.get('config');
   const userParam = params.get('user');
+  const rawStatsParam = params.get('stats');
+  const hasStatsParam = rawStatsParam !== null && rawStatsParam !== '0' && rawStatsParam !== 'false';
   const rawModeParam = params.get('mode');
   const modeParam = (
     rawModeParam === 'all' ||
@@ -285,7 +301,7 @@ async function checkUrlReplayOnLoad() {
     ? rawModeParam
     : null;
 
-  if (modeParam && !replayParam && !userParam) {
+  if (modeParam && !replayParam && !userParam && !hasStatsParam) {
     activeTimingMode = getTimingMode(modeParam);
     activeInputMode = getInputMode(modeParam);
     localStorage.setItem(STORAGE_KEYS.activeGameMode, activeTimingMode);
@@ -309,10 +325,10 @@ async function checkUrlReplayOnLoad() {
       renderLeaderboard();
       renderReview();
     }
-    if (!replayParam && !userParam) {
+    if (!replayParam && !userParam && !hasStatsParam) {
       window.history.replaceState({}, '', window.location.pathname);
     }
-  } else if (modeParam && !replayParam && !userParam) {
+  } else if (modeParam && !replayParam && !userParam && !hasStatsParam) {
     renderConfigsUI();
     renderLeaderboard();
     renderReview();
@@ -322,6 +338,13 @@ async function checkUrlReplayOnLoad() {
   if (userParam) {
     hasHandledInitialUrlReplay = true;
     openUserPage(userParam, params.get('u') || '', modeParam);
+    window.history.replaceState({}, '', window.location.pathname);
+    return;
+  }
+
+  if (hasStatsParam && typeof openStatsPage === 'function') {
+    hasHandledInitialUrlReplay = true;
+    openStatsPage(modeParam || 'all_modes');
     window.history.replaceState({}, '', window.location.pathname);
     return;
   }
@@ -930,6 +953,7 @@ async function startReplay(session) {
   deleteUserBtn.classList.add('hidden');
   updateInstallBtnVisibility();
   if (userView) userView.classList.remove('active');
+  if (typeof statsView !== 'undefined' && statsView) statsView.classList.remove('active');
   homeView.classList.remove('active');
   gameView.classList.add('active');
 

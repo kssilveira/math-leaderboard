@@ -80,7 +80,15 @@ export default async function middleware(request) {
   const configParam = rawConfigParam ? resolveConfigIdAlias(rawConfigParam) : null;
   const userParam = url.searchParams.get('user');
   const uParam = url.searchParams.get('u');
-  const modeParam = normalizeOgMode(url.searchParams.get('mode'));
+  const rawStatsParam = url.searchParams.get('stats');
+  const isStatsPage = Boolean(rawStatsParam && rawStatsParam !== '0' && rawStatsParam !== 'false');
+  const rawModeParam = url.searchParams.get('mode');
+  const hasExplicitMode =
+    rawModeParam === '1min' ||
+    rawModeParam === 'all' ||
+    rawModeParam === '1min_type' ||
+    rawModeParam === 'all_type';
+  const modeParam = normalizeOgMode(rawModeParam);
   const modeIsAll = modeParam === 'all' || modeParam === 'all_type';
   const modeIsTyped = modeParam === '1min_type' || modeParam === 'all_type';
   const origin = url.origin;
@@ -150,6 +158,17 @@ export default async function middleware(request) {
     if (uParam) imgParams.set('u', uParam);
     if (modeParam !== '1min') imgParams.set('mode', modeParam);
     ogImage = `${origin}/api/og?${imgParams.toString()}`;
+  } else if (isStatsPage) {
+    const modeLabel = hasExplicitMode
+      ? (modeIsAll
+          ? (modeIsTyped ? ' (Time Attack · Typed)' : ' (Time Attack)')
+          : (modeIsTyped ? ' (1-Min · Typed)' : ' (1-Min)'))
+      : '';
+    ogTitle = `Global Stats${modeLabel} — 1-Minute Quiz`;
+    ogDesc = 'Live global stats across Math, Geography, Language, Study & Other — active leaderboards, unique players, ranked entries, accuracy, and top games.';
+    ogImage = hasExplicitMode
+      ? `${origin}/api/og?stats=1&mode=${encodeURIComponent(modeParam)}`
+      : `${origin}/api/og?stats=1`;
   } else if (configParam) {
     const cfgLabel = formatConfigId(configParam);
     const typedSuffix = modeIsTyped ? ' (Typed)' : '';
