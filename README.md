@@ -1,6 +1,6 @@
 # 1-Minute Quiz (Math, Geography, Language, Study & Other)
 
-Mobile-friendly quiz game with **60-second sprints (`⏱️ 1-Min`)** and **Time Attack (`🏁 60 Qs`)** across both **2-Choice (`👆 2-Choice`)** and **Typed Answer (`⌨️ Type`)** input modes, covering **Math**, **Geography** (193 UN member states & 26 Swiss cantons), **Language** (words, emojis, synonyms, antonyms, idioms & spoken alphabet/numbers), **Study** (CEFR language proficiency tracks — German, English, Portuguese, Spanish & French A1 & A2 with German, English, Brazilian Portuguese, Spanish & French), and **Other** (118 chemical elements & Morse code) with multi-user support, practice mode, interactive replays, ghost races, and global leaderboards backed by Firebase Realtime Database.
+Mobile-friendly quiz game with **60-second sprints (`⏱️ 1-Min`)** and **Time Attack (`🏁 60 Qs`)** across both **2-Choice (`👆 2-Choice`)** and **Typed Answer (`⌨️ Type`)** input modes, covering **Math**, **Geography** (193 UN member states & 26 Swiss cantons), **Language** (words, emojis, synonyms, antonyms, idioms & spoken alphabet/numbers), **Study** (CEFR language proficiency tracks — German, English, Portuguese, Spanish & French A1 & A2 with German, English, Brazilian Portuguese, Spanish & French), and **Other** (118 chemical elements & Morse code) with multi-user support, practice mode, interactive replays, ghost races, global stats, and global leaderboards backed by Firebase Realtime Database.
 
 - **Play**: **https://kssilveira.github.io/math-leaderboard/**
 - **Android App (Google Play Closed Testing)**:
@@ -26,6 +26,10 @@ Mobile-friendly quiz game with **60-second sprints (`⏱️ 1-Min`)** and **Time
 - **Example User Profile Page (`kaue`)**: click on the image below
 
   [![User Profile OG Image](https://math-leaderboard.vercel.app/api/og?user=9c16aad2-0d18-4e01-a4ce-985932e5dd02&u=kaue)](https://math-leaderboard.vercel.app/?user=9c16aad2-0d18-4e01-a4ce-985932e5dd02&u=kaue)
+
+- **Example Global Stats Page**: click on the image below
+
+  [![Global Stats OG Image](https://math-leaderboard.vercel.app/api/og?stats=1)](https://math-leaderboard.vercel.app/?stats=1)
 
 ## Features
 
@@ -88,11 +92,12 @@ Mobile-friendly quiz game with **60-second sprints (`⏱️ 1-Min`)** and **Time
   - **Interactive Replay Timeline Bar**: Scrub or tap anywhere along the replay timeline or score chart (with green right-answer and red wrong-answer markers, or tap any question row in the log) to jump to any moment in the replay.
   - Includes a **Play** button at the top of the replay view so recipients of a shared replay can jump right into playing.
   - **🔗 Share Replay** (`🔗 Share Replay` inside the replay banner) copies a self-contained `?replay=...` URL (`https://math-leaderboard.vercel.app/?replay=...`).
-- **Global Leaderboards, Player Profile Pages & Live Open Graph Previews**:
+- **Global Leaderboards, Player Profiles, Global Stats & Live Open Graph Previews**:
   - Each game configuration has separate paginated global leaderboards in Firebase Realtime Database for all 4 modes (`⏱️ 1-Min`, `🏁 60 Qs`, `⏱️ 1-Min ⌨️ Typed`, and `🏁 60 Qs ⌨️ Typed`) using standard competition ranking (tied scores/times share the same rank), with unified page navigation (also used by **My Ranks & Scores** and **Player Profile**), a pinned current-user row, `🎯 My Rank` page jump, and exact gap needed to tie/pass the next rank up.
   - **Player Profile Pages (`?user=<userId>&u=<username>`)**: Click any player's name on the leaderboard (or `👤 Page`) to open their full-screen Player Profile with both `⏱️ 1-Min` / `🏁 60 Qs` and `👆 2-Choice` / `⌨️ Type` toggles, **All** / **Full Games** / **Mini Games** tabs, and `🎛️ Filters` (including `⚔️ Non-empty & not #1`), plus pagination sorted by **🏆 By Rank**, **📈 By Score**, or **🎯 Play Next**, with direct links to each game config and `▶` replay buttons.
+  - **Global Stats Page (`?stats=1`)**: Open **Stats** in the footer to view live cross-game analytics with mode tabs (`🌐 All Modes`, `⏱️ 1-Min`, `🏁 60 Qs`, `⌨️ 1-Min Typed`, `⌨️ 60 Qs Typed`), **All** / **Full Games** / **Mini Games** scope tabs, KPI cards (active leaderboards, unique & 7d/30d active users, ranked entries with replay & flawless counts, games played + custom Math configs, best-run answers & accuracy, and total best-run time), **By Mode** and **By Topic** breakdowns, a 12-week **Recent Personal Bests** activity chart, **Global Highlights** (`🔥 Popular`, `👑 Top Players`, `⚡ Records`, `🕒 Latest`) linking straight to leaderboards and player profiles, and **`🔗 Share Stats`** (preserving optional `?mode=1min|all|1min_type|all_type`).
   - **Shareable Game Configs & Mode Links (`?config=<configId>`, `?mode=all|1min_type|all_type`)**: Click `🔗` in the Leaderboard header to share a direct link to any game configuration's leaderboard (preserving `?mode=all`, `?mode=1min_type`, or `?mode=all_type`; defaults to `1min`).
-  - `api/og.js` and `middleware.js` on Vercel serve dynamic `1200 × 630` Open Graph preview images for the multi-category home overview (`/api/og` and mode variants), live config leaderboards (`/api/og?config=...` across all 4 modes), player profile pages (`/api/og?user=...` across all 4 modes), solo replays, and head-to-head Ghost Race replays (all 4 modes) while redirecting browsers to GitHub Pages so `localStorage` remains on a single domain.
+  - `api/og.js` and `middleware.js` on Vercel serve dynamic `1200 × 630` Open Graph preview images for the multi-category home overview (`/api/og` and mode variants), live config leaderboards (`/api/og?config=...` across all 4 modes), player profile pages (`/api/og?user=...` across all 4 modes), global stats pages (`/api/og?stats=1` and mode variants), solo replays, and head-to-head Ghost Race replays (all 4 modes) while redirecting browsers to GitHub Pages so `localStorage` remains on a single domain.
 - **Installable Phone App (PWA)**:
   - Includes a Web App Manifest (`manifest.json`), home-screen icons, safe-area inset padding, Android immersive fullscreen, a header `📲` install button, and an offline-capable Service Worker (`sw.js`).
   - **iPhone / iPad (Safari)**: Open `https://kssilveira.github.io/math-leaderboard/` → tap `📲` (or **Share** → **Add to Home Screen**).
