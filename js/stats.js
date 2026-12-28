@@ -263,6 +263,13 @@ function computeGlobalStats(options = {}) {
     Object.entries(boardMap).forEach(([rawCfgId, boardObj]) => {
       const cfgId = typeof resolveConfigIdAlias === 'function' ? resolveConfigIdAlias(rawCfgId) : rawCfgId;
       const cfgObj = configById.get(cfgId) || null;
+      if (
+        modeDef.isTyped &&
+        ((cfgObj && !isTypedConfigEligible(cfgObj)) ||
+          (!cfgObj && inferStatsCategoryFromId(cfgId, null) === 'math'))
+      ) {
+        return;
+      }
       const isMini = isMiniStatsConfigId(cfgId, cfgObj);
       if (!matchesScope(isMini)) return;
 
@@ -1032,7 +1039,7 @@ function renderStatsPage() {
           li.addEventListener('click', () => {
             if (typeof openUserPage === 'function') {
               const targetMode = statsPageMode === 'all_modes' ? p.primaryMode : statsPageMode;
-              openUserPage(p.userId, p.username, targetMode);
+              openUserPage(p.userId, p.username, targetMode, statsPageScope);
             }
           });
 

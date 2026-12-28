@@ -956,6 +956,31 @@ html, body {
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.ghost-btn.is-confirming {
+  border-color: var(--wrong);
+  color: var(--wrong);
+  background: var(--wrong-bg);
+}
+
+/* Gameplay control locks & brief post-game tap shield */
+body.is-playing-lock .user-box,
+body.is-playing-lock #theme-toggle-btn,
+body.is-playing-lock #install-app-btn {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+body.post-game-lock #home-view {
+  pointer-events: none;
+}
+
+body.post-game-lock .play-actions,
+body.post-game-lock #last-result-actions {
+  opacity: 0.65;
+  transition: opacity 0.18s ease;
 }
 
 /* Leaderboard */

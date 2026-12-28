@@ -531,11 +531,7 @@ if (gameLandscapeBtn) {
   gameLandscapeBtn.addEventListener('click', toggleActiveConfigLandscape);
 }
 quitBtn.addEventListener('click', () => {
-  if (isReplaying) {
-    stopReplay(true);
-  } else {
-    finishGame(!isAllMode(activePlayMode));
-  }
+  handleQuitButtonClick();
 });
 
 if (replayLastBtn) {
@@ -1042,6 +1038,24 @@ window.addEventListener('keydown', (e) => {
     handleDigitInput(e.key);
   }
 });
+
+// Post-game tap/key shield (Option A) so stray end-of-game taps cannot hit Home controls.
+// Capture-phase registration runs before bubbling listeners regardless of source order.
+const blockPostGameEvent = (e) => {
+  if (typeof isPostGameLocked !== 'function' || !isPostGameLocked()) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (typeof e.stopImmediatePropagation === 'function') {
+    e.stopImmediatePropagation();
+  }
+};
+['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'].forEach((evName) => {
+  window.addEventListener(evName, blockPostGameEvent, { capture: true });
+});
+['touchstart', 'touchend'].forEach((evName) => {
+  window.addEventListener(evName, blockPostGameEvent, { capture: true, passive: false });
+});
+window.addEventListener('keydown', blockPostGameEvent, { capture: true });
 
 function initConfigs() {
   const defaultCfg = createDefaultConfig();

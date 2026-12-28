@@ -1,5 +1,105 @@
 // --- Gameplay Loop, Question Generation, Input Handling, Ghost Race HUD & Celebrations ---
 
+const POST_GAME_LOCK_MS = 850;
+const QUIT_CONFIRM_TIMEOUT_MS = 2200;
+let postGameLockUntil = 0;
+let postGameLockTimeout = null;
+let quitConfirmArmed = false;
+let quitConfirmTimeout = null;
+
+function isPostGameLocked() {
+  return Date.now() < postGameLockUntil;
+}
+
+function clearPostGameLock() {
+  if (postGameLockTimeout) {
+    clearTimeout(postGameLockTimeout);
+    postGameLockTimeout = null;
+  }
+  postGameLockUntil = 0;
+  if (typeof document !== 'undefined' && document.body && document.body.classList) {
+    document.body.classList.remove('post-game-lock');
+  }
+}
+
+function activatePostGameLock(durationMs = POST_GAME_LOCK_MS) {
+  if (postGameLockTimeout) {
+    clearTimeout(postGameLockTimeout);
+    postGameLockTimeout = null;
+  }
+  postGameLockUntil = Date.now() + durationMs;
+  if (typeof document !== 'undefined') {
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    if (document.body && document.body.classList) {
+      document.body.classList.add('post-game-lock');
+    }
+  }
+  postGameLockTimeout = setTimeout(() => {
+    clearPostGameLock();
+  }, durationMs);
+}
+
+function setPlayingControlsLocked(locked) {
+  const isLocked = Boolean(locked);
+  if (typeof document !== 'undefined' && document.body && document.body.classList) {
+    document.body.classList.toggle('is-playing-lock', isLocked);
+  }
+  if (typeof usernameInput !== 'undefined' && usernameInput) {
+    usernameInput.disabled = isLocked;
+    if (isLocked && typeof usernameInput.blur === 'function') {
+      usernameInput.blur();
+    }
+  }
+  if (typeof themeToggleBtn !== 'undefined' && themeToggleBtn) {
+    themeToggleBtn.disabled = isLocked;
+  }
+}
+
+function getDefaultQuitBtnLabel() {
+  return isRaceMode ? 'End Race' : isPracticeMode ? 'End Practice' : 'End Game';
+}
+
+function resetQuitConfirm() {
+  if (quitConfirmTimeout) {
+    clearTimeout(quitConfirmTimeout);
+    quitConfirmTimeout = null;
+  }
+  quitConfirmArmed = false;
+  if (typeof quitBtn !== 'undefined' && quitBtn) {
+    if (quitBtn.classList) quitBtn.classList.remove('is-confirming');
+    if (isPlaying && !isReplaying) {
+      quitBtn.textContent = getDefaultQuitBtnLabel();
+    }
+  }
+}
+
+function handleQuitButtonClick() {
+  if (isReplaying) {
+    stopReplay(true);
+    return;
+  }
+  if (!isPlaying) return;
+  if (!quitConfirmArmed) {
+    quitConfirmArmed = true;
+    if (typeof quitBtn !== 'undefined' && quitBtn) {
+      if (quitBtn.classList) quitBtn.classList.add('is-confirming');
+      quitBtn.textContent = isRaceMode
+        ? 'Tap again to end race'
+        : isPracticeMode
+          ? 'Tap again to end practice'
+          : 'Tap again to end game';
+    }
+    quitConfirmTimeout = setTimeout(() => {
+      resetQuitConfirm();
+    }, QUIT_CONFIRM_TIMEOUT_MS);
+    return;
+  }
+  resetQuitConfirm();
+  finishGame(!isAllMode(activePlayMode), { lockPostGame: false });
+}
+
 function drawNextQuizIndex(cfg) {
   const n = cfg.items.length;
   if (currentGameQuizDeckConfigId !== cfg.id || currentGameQuizDeck.length === 0) {
@@ -992,7 +1092,7 @@ function handleChoiceInput(choiceIdx) {
     }
     updateHud();
     if (isAllMode(activePlayMode) && allModeDeck.length === 0) {
-      finishGame(true);
+      finishGame(true, { lockPostGame: true });
       return;
     }
     nextQuestion();
@@ -1079,7 +1179,7 @@ function handleDigitInput(digitStr) {
     }
     updateHud();
     if (isAllMode(activePlayMode) && allModeDeck.length === 0) {
-      finishGame(true);
+      finishGame(true, { lockPostGame: true });
       return;
     }
     nextQuestion();
@@ -1182,7 +1282,7 @@ function handleTypedCharInput(rawKey) {
     }
     updateHud();
     if (isAllMode(activePlayMode) && allModeDeck.length === 0) {
-      finishGame(true);
+      finishGame(true, { lockPostGame: true });
       return;
     }
     nextQuestion();
@@ -1383,13 +1483,15 @@ function syncOneMinTimer() {
     playCountdownTickSound(timeLeft);
   }
   if (timeLeft <= 0) {
-    finishGame(true);
+    finishGame(true, { lockPostGame: true });
   }
 }
 
 async function startGame(practice = false, raceTargetSession = null) {
   enterAndroidImmersiveFullscreen();
   if (isPlaying || isLoadingStudyPack) return;
+  clearPostGameLock();
+  resetQuitConfirm();
   stopCelebration();
   stopStopwatch();
   clearTimerPenaltyFlash();
@@ -1572,7 +1674,8 @@ async function startGame(practice = false, raceTargetSession = null) {
   gameView.classList.toggle('is-math-mode', !isQuiz);
   gameView.classList.toggle('is-race-mode', isRaceMode);
   if (gameLandscapeBtn) gameLandscapeBtn.classList.remove('hidden');
-  quitBtn.textContent = isRaceMode ? 'End Race' : isPracticeMode ? 'End Practice' : 'End Game';
+  quitBtn.textContent = getDefaultQuitBtnLabel();
+  setPlayingControlsLocked(true);
   deleteUserBtn.classList.add('hidden');
   updateInstallBtnVisibility();
   if (userView) userView.classList.remove('active');
@@ -1602,11 +1705,13 @@ function startRace(targetSession) {
   startGame(false, targetSession);
 }
 
-async function finishGame(saveScore) {
+async function finishGame(saveScore, options = {}) {
   clearInterval(timerInterval);
   timerInterval = null;
   stopStopwatch();
   clearTimerPenaltyFlash();
+  resetQuitConfirm();
+  setPlayingControlsLocked(false);
   if (quizChoiceLockTimeout) {
     clearTimeout(quizChoiceLockTimeout);
     quizChoiceLockTimeout = null;
@@ -1683,6 +1788,9 @@ async function finishGame(saveScore) {
   gameView.classList.remove('active', 'is-quiz-mode', 'is-typed-mode', 'is-math-mode', 'is-race-mode');
   applyGameplayOrientation();
   homeView.classList.add('active');
+  if (options && options.lockPostGame) {
+    activatePostGameLock();
+  }
   updateAllSwitcherRowsOverflow();
 
   if (finishedIsAll) {

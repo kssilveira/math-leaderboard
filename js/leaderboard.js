@@ -623,7 +623,7 @@ function resolveUsernameForUserId(targetUserId, fallback = '') {
   return fallback || 'Player';
 }
 
-function openUserPage(targetUserId, fallbackName = '', targetMode = null) {
+function openUserPage(targetUserId, fallbackName = '', targetMode = null, targetScope = null) {
   if (!targetUserId || !userView) return;
   viewedUserId = targetUserId;
   viewedUsername = resolveUsernameForUserId(targetUserId, fallbackName);
@@ -631,6 +631,12 @@ function openUserPage(targetUserId, fallbackName = '', targetMode = null) {
     userPageMode = targetMode
       ? normalizeGameMode(targetMode)
       : (typeof activeGameMode !== 'undefined' ? normalizeGameMode(activeGameMode) : '1min');
+  }
+  if (
+    typeof userPageScope !== 'undefined' &&
+    (targetScope === 'all' || targetScope === 'full' || targetScope === 'mini')
+  ) {
+    userPageScope = targetScope;
   }
   homeView.classList.remove('active');
   gameView.classList.remove('active');

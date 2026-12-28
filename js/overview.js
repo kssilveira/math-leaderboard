@@ -264,18 +264,164 @@ function isOverviewConfigVisible(cfg) {
   return true;
 }
 
+function createFallbackConfigForId(cfgId) {
+  const id = String(cfgId || '');
+  const opMap = { add: '+', sub: '-', mul: '×', div: '÷' };
+  const mathMatch = id.match(/^cfg_([a-z-]+)_(-?\d+)_(-?\d+)_(-?\d+)_(-?\d+)_(-?\d+)_(-?\d+)$/);
+  if (mathMatch) {
+    const opTokens = mathMatch[1].split('-');
+    if (opTokens.length > 0 && opTokens.every((tok) => Boolean(opMap[tok]))) {
+      return {
+        id,
+        category: 'math',
+        type: 'math',
+        ops: opTokens.map((tok) => opMap[tok]),
+        min1: Number(mathMatch[2]),
+        max1: Number(mathMatch[3]),
+        min2: Number(mathMatch[4]),
+        max2: Number(mathMatch[5]),
+        min3: Number(mathMatch[6]),
+        max3: Number(mathMatch[7])
+      };
+    }
+  }
+  let category = 'math';
+  if (id.startsWith('cfg_geo_')) category = 'geo';
+  else if (id.startsWith('cfg_lang_')) category = 'lang';
+  else if (id.startsWith('cfg_study_')) category = 'study';
+  else if (id.startsWith('cfg_chem_') || id.startsWith('cfg_other_')) category = 'other';
+  const label = typeof getStatsConfigDisplayLabel === 'function' ? getStatsConfigDisplayLabel(id) : id;
+  return {
+    id,
+    category,
+    type: category === 'math' ? 'math' : 'quiz',
+    isMini: /_p\d+$/.test(id),
+    label
+  };
+}
+
+function isOverviewBoardTypedEligible(cfgId, cfgObj) {
+  if (cfgObj) {
+    return typeof isTypedEligibleConfig === 'function' ? isTypedEligibleConfig(cfgObj) : true;
+  }
+  if (typeof inferStatsCategoryFromId === 'function') {
+    return inferStatsCategoryFromId(cfgId, null) !== 'math';
+  }
+  const id = String(cfgId || '');
+  return (
+    id.startsWith('cfg_geo_') ||
+    id.startsWith('cfg_lang_') ||
+    id.startsWith('cfg_study_') ||
+    id.startsWith('cfg_chem_') ||
+    id.startsWith('cfg_other_')
+  );
+}
+
+function getEligibleConfigsForUserMode(targetUserId, mode) {
+  const modeIsTyped = isTypedMode(mode);
+  const configList = typeof configs !== 'undefined' && Array.isArray(configs) ? configs : [];
+  const base = modeIsTyped && typeof isTypedEligibleConfig === 'function'
+    ? configList.filter((cfg) => isTypedEligibleConfig(cfg))
+    : [...configList];
+  const seen = new Set(base.map((cfg) => cfg && cfg.id).filter(Boolean));
+  if (!targetUserId || typeof getLeaderboardsMapForMode !== 'function') {
+    return base;
+  }
+  const boardsMap = getLeaderboardsMapForMode(mode);
+  if (!boardsMap || typeof boardsMap !== 'object') {
+    return base;
+  }
+  Object.entries(boardsMap).forEach(([rawCfgId, boardObj]) => {
+    if (!boardObj || !boardObj[targetUserId]) return;
+    const cfgId = typeof resolveConfigIdAlias === 'function' ? resolveConfigIdAlias(rawCfgId) : rawCfgId;
+    if (!cfgId || seen.has(cfgId)) return;
+    const knownCfg = typeof getConfigById === 'function'
+      ? getConfigById(cfgId)
+      : (configList.find((c) => c && c.id === cfgId) || null);
+    if (modeIsTyped && !isOverviewBoardTypedEligible(cfgId, knownCfg)) {
+      return;
+    }
+    seen.add(cfgId);
+    base.push(knownCfg || createFallbackConfigForId(cfgId));
+  });
+  return base;
+}
+
+function countUserFirstPlacesAcrossAllModes(targetUserId, scope = 'all') {
+  if (!targetUserId || typeof getLeaderboardsMapForMode !== 'function' || typeof getRankedLeaderboard !== 'function') {
+    return 0;
+  }
+  const configList = typeof configs !== 'undefined' && Array.isArray(configs) ? configs : [];
+  let count = 0;
+  const allModes = ['1min', 'all', '1min_type', 'all_type'];
+  allModes.forEach((m) => {
+    const boardsMap = getLeaderboardsMapForMode(m);
+    if (!boardsMap || typeof boardsMap !== 'object') return;
+    const modeIsTyped = isTypedMode(m);
+    const seen = new Set();
+    Object.entries(boardsMap).forEach(([rawCfgId, boardObj]) => {
+      if (!boardObj || !boardObj[targetUserId]) return;
+      const cfgId = typeof resolveConfigIdAlias === 'function' ? resolveConfigIdAlias(rawCfgId) : rawCfgId;
+      if (!cfgId || seen.has(cfgId)) return;
+      seen.add(cfgId);
+      const knownCfg = typeof getConfigById === 'function'
+        ? getConfigById(cfgId)
+        : (configList.find((c) => c && c.id === cfgId) || null);
+      if (modeIsTyped && !isOverviewBoardTypedEligible(cfgId, knownCfg)) return;
+      const isMini = knownCfg && typeof isMiniConfig === 'function'
+        ? isMiniConfig(knownCfg)
+        : /_p\d+$/.test(cfgId);
+      if (scope === 'full' && isMini) return;
+      if (scope === 'mini' && !isMini) return;
+      const ranked = getRankedLeaderboard(rawCfgId, m);
+      const hit = ranked && ranked.byUserId ? ranked.byUserId.get(targetUserId) : null;
+      if (hit && hit.entry && hit.entry.rank === 1) {
+        count += 1;
+      }
+    });
+  });
+  return count;
+}
+
+function formatOverviewModeShortLabel(mode) {
+  const m = normalizeGameMode(mode);
+  if (m === 'all_type') return '60 Qs Typed';
+  if (m === '1min_type') return '1-Min Typed';
+  if (m === 'all') return '60 Qs';
+  return '1-Min';
+}
+
+function splitOverviewItemsByScope(items) {
+  const allItems = [];
+  const fullItems = [];
+  const miniItems = [];
+  items.forEach((it) => {
+    allItems.push(it);
+    if (isMiniConfig(it.cfg)) {
+      miniItems.push(it);
+    } else {
+      fullItems.push(it);
+    }
+  });
+  return { allItems, fullItems, miniItems };
+}
+
 function isNonEmptyAndNotSoleFirst(perf) {
   return Boolean(perf && perf.totalPlayers > 0 && !perf.isSoleLeader);
 }
 
-function filterOverviewScopedItems(items) {
+function filterOverviewScopedItems(items, options = {}) {
+  const getFilterPerf =
+    typeof options.getFilterPerf === 'function'
+      ? options.getFilterPerf
+      : (it) => it.filterPerf || it.perf;
   const allItems = [];
   const fullItems = [];
   const miniItems = [];
   items.forEach((it) => {
     const visible =
       isOverviewConfigVisible(it.cfg) ||
-      (overviewIncludeNonFirst && isNonEmptyAndNotSoleFirst(it.perf));
+      (overviewIncludeNonFirst && isNonEmptyAndNotSoleFirst(getFilterPerf(it)));
     if (!visible) return;
     allItems.push(it);
     if (isMiniConfig(it.cfg)) {
@@ -313,7 +459,9 @@ function renderOverviewFilterControls(panelEl, toggleBtnEl, isOpen, onChanged, o
   sanitizeOverviewExcludedTags(groups);
   const offCount = overviewExcludedTags.size;
   const hasActiveFilters = offCount > 0 || overviewIncludeNonFirst;
-  const targetUserId = (options && options.targetUserId) || (typeof userId !== 'undefined' ? userId : '');
+  const targetUserId = typeof userId !== 'undefined' && userId
+    ? userId
+    : ((options && options.targetUserId) || '');
   const mode = options && options.mode ? normalizeGameMode(options.mode) : '1min';
   const modeInput = getInputMode(mode);
   const mode1Min = combineGameMode('1min', modeInput);
@@ -463,9 +611,7 @@ function renderOverviewFilterControls(panelEl, toggleBtnEl, isOpen, onChanged, o
       : '⚔️ Non-empty & not #1';
   includeBtn.setAttribute('aria-pressed', overviewIncludeNonFirst ? 'true' : 'false');
   includeBtn.title =
-    options && options.isOtherUser
-      ? 'Always include non-empty leaderboards where this player is not sole #1 in the current mode & scope (ignoring tag filters)'
-      : 'Always include non-empty leaderboards where you are not sole #1 in the current mode & scope (ignoring tag filters)';
+    'Always include non-empty leaderboards where you are not sole #1 in the current mode & scope (ignoring tag filters)';
   includeBtn.addEventListener('click', () => {
     overviewIncludeNonFirst = !overviewIncludeNonFirst;
     saveOverviewIncludeNonFirst();
@@ -659,9 +805,9 @@ function renderUserPage() {
   const modeIsTyped = isTypedMode(mode);
   const isMe = viewedUserId === userId;
   renderOverviewFilterControls(userFiltersPanel, userFilterToggleBtn, isUserPageFiltersOpen, renderUserPage, {
-    targetUserId: viewedUserId,
+    targetUserId: userId,
     mode,
-    isOtherUser: !isMe
+    isOtherUser: false
   });
   const resolvedName = resolveUsernameForUserId(viewedUserId, viewedUsername);
   viewedUsername = resolvedName;
@@ -704,35 +850,49 @@ function renderUserPage() {
     userSortNextBtn.setAttribute('aria-selected', userPageSortMode === 'next' ? 'true' : 'false');
   }
 
-  const eligibleConfigs = modeIsTyped ? configs.filter(cfg => isTypedEligibleConfig(cfg)) : configs;
+  const eligibleConfigs = getEligibleConfigsForUserMode(viewedUserId, mode);
   const allItems = eligibleConfigs.map((cfg) => ({
     cfg,
     cat: getConfigCategory(cfg),
     perf: getUserConfigPerformance(viewedUserId, cfg.id, mode)
   }));
-  const { allItems: filteredAllItems, fullItems, miniItems } = filterOverviewScopedItems(allItems);
-  const fullPlayedCount = fullItems.filter(it => it.perf.hasPlayed).length;
-  const miniPlayedCount = miniItems.filter(it => it.perf.hasPlayed).length;
+  const {
+    allItems: unfilteredAllItems,
+    fullItems: unfilteredFullItems,
+    miniItems: unfilteredMiniItems
+  } = splitOverviewItemsByScope(allItems);
+  const {
+    allItems: filteredAllItems,
+    fullItems,
+    miniItems
+  } = filterOverviewScopedItems(allItems, {
+    getFilterPerf: (it) => (isMe ? it.perf : getUserConfigPerformance(userId, it.cfg.id, mode))
+  });
+  const fullPlayedCount = unfilteredFullItems.filter(it => it.perf.hasPlayed).length;
+  const miniPlayedCount = unfilteredMiniItems.filter(it => it.perf.hasPlayed).length;
   const allPlayedCount = fullPlayedCount + miniPlayedCount;
 
   if (typeof userScopeAllBtn !== 'undefined' && userScopeAllBtn) {
     userScopeAllBtn.classList.toggle('active', userPageScope === 'all');
     userScopeAllBtn.setAttribute('aria-selected', userPageScope === 'all' ? 'true' : 'false');
-    userScopeAllBtn.textContent = `All (${allPlayedCount}/${filteredAllItems.length})`;
+    userScopeAllBtn.textContent = `All (${allPlayedCount}/${unfilteredAllItems.length})`;
   }
   if (userScopeFullBtn) {
     userScopeFullBtn.classList.toggle('active', userPageScope === 'full');
     userScopeFullBtn.setAttribute('aria-selected', userPageScope === 'full' ? 'true' : 'false');
-    userScopeFullBtn.textContent = `Full (${fullPlayedCount}/${fullItems.length})`;
+    userScopeFullBtn.textContent = `Full (${fullPlayedCount}/${unfilteredFullItems.length})`;
   }
   if (userScopeMiniBtn) {
     userScopeMiniBtn.classList.toggle('active', userPageScope === 'mini');
     userScopeMiniBtn.setAttribute('aria-selected', userPageScope === 'mini' ? 'true' : 'false');
-    userScopeMiniBtn.textContent = `Mini (${miniPlayedCount}/${miniItems.length})`;
+    userScopeMiniBtn.textContent = `Mini (${miniPlayedCount}/${unfilteredMiniItems.length})`;
   }
 
   const playedItems = allItems.filter(it => it.perf.hasPlayed);
   const firstCount = playedItems.filter(it => it.perf.rank === 1).length;
+  const allModesFirstCount = countUserFirstPlacesAcrossAllModes(viewedUserId, 'all');
+  const allModesSuffix = allModesFirstCount > firstCount ? ` (${allModesFirstCount} all modes)` : '';
+  const modeLabel = formatOverviewModeShortLabel(mode);
   const bestRank = playedItems.reduce(
     (minR, it) => (it.perf.rank !== null && it.perf.rank < minR ? it.perf.rank : minR),
     Infinity
@@ -740,35 +900,47 @@ function renderUserPage() {
 
   if (userPageStats) {
     const rankStr = bestRank < Infinity ? `Best rank: #${bestRank}` : 'Unranked';
-    const modeTag = modeIsTyped ? ' (Typed)' : '';
     if (playedItems.length === 0) {
-      userPageStats.textContent = modeIsAll ? `No Time Attack${modeTag} runs recorded yet` : `No${modeTag} games recorded yet`;
+      userPageStats.textContent = modeIsAll
+        ? `No Time Attack (${modeLabel}) runs recorded yet`
+        : `No (${modeLabel}) games recorded yet`;
     } else if (modeIsAll) {
       const fastestMs = playedItems.reduce(
         (minMs, it) => (it.perf.bestTimeMs !== null && it.perf.bestTimeMs < minMs ? it.perf.bestTimeMs : minMs),
         Infinity
       );
       const fastestStr = fastestMs < Infinity ? formatDurationMs(fastestMs) : '—';
-      userPageStats.textContent = `${playedItems.length} games completed${modeTag} · ${firstCount} × 🏆 #1 · ${rankStr} · Fastest: ${fastestStr}`;
+      userPageStats.textContent = `${playedItems.length} games completed (${modeLabel}) · ${firstCount} × 🏆 #1${allModesSuffix} · ${rankStr} · Fastest: ${fastestStr}`;
     } else {
       const topScore = playedItems.reduce(
         (maxS, it) => (it.perf.bestScore !== null && it.perf.bestScore > maxS ? it.perf.bestScore : maxS),
         0
       );
-      userPageStats.textContent = `${playedItems.length} games played${modeTag} · ${firstCount} × 🏆 #1 · ${rankStr} · Top score: ${topScore}`;
+      userPageStats.textContent = `${playedItems.length} games played (${modeLabel}) · ${firstCount} × 🏆 #1${allModesSuffix} · ${rankStr} · Top score: ${topScore}`;
     }
   }
 
+  const unfilteredScopedItems =
+    userPageScope === 'all'
+      ? unfilteredAllItems
+      : (userPageScope === 'mini' ? unfilteredMiniItems : unfilteredFullItems);
   const scopedItems =
     userPageScope === 'all'
       ? filteredAllItems
       : (userPageScope === 'mini' ? miniItems : fullItems);
-  const scopedPlayedCount =
+  const unfilteredScopedPlayed =
     userPageScope === 'all'
       ? allPlayedCount
       : (userPageScope === 'mini' ? miniPlayedCount : fullPlayedCount);
+  const unfilteredScopedFirst = unfilteredScopedItems.filter(it => it.perf.rank === 1).length;
+  const isListFiltered = scopedItems.length !== unfilteredScopedItems.length;
   if (userPageCountBadge) {
-    userPageCountBadge.textContent = `${scopedPlayedCount} / ${scopedItems.length} games`;
+    const baseText = unfilteredScopedFirst > 0
+      ? `${unfilteredScopedPlayed}/${unfilteredScopedItems.length} · ${unfilteredScopedFirst} × 🏆#1`
+      : `${unfilteredScopedPlayed}/${unfilteredScopedItems.length} played`;
+    userPageCountBadge.textContent = isListFiltered
+      ? `${baseText} · ${scopedItems.length} shown`
+      : baseText;
   }
 
   const itemsToShow = [...scopedItems];
@@ -795,6 +967,10 @@ function renderUserPage() {
     li.className = 'overview-row' + (cfg.id === activeConfigId ? ' is-active' : '');
     li.title = `Open ${formatConfigLabel(cfg)} leaderboard`;
     li.addEventListener('click', () => {
+      if (typeof getConfigById === 'function' && !getConfigById(cfg.id) && cfg.type === 'math' && Array.isArray(cfg.ops)) {
+        configs.push(cfg);
+        if (typeof rebuildConfigsIndex === 'function') rebuildConfigsIndex();
+      }
       activeTimingMode = getTimingMode(mode);
       activeInputMode = getInputMode(mode);
       localStorage.setItem(STORAGE_KEYS.activeGameMode, activeTimingMode);
@@ -855,6 +1031,10 @@ function renderUserPage() {
     playNowBtn.title = `Play ${labelStr}`;
     playNowBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (typeof getConfigById === 'function' && !getConfigById(cfg.id) && cfg.type === 'math' && Array.isArray(cfg.ops)) {
+        configs.push(cfg);
+        if (typeof rebuildConfigsIndex === 'function') rebuildConfigsIndex();
+      }
       activeTimingMode = getTimingMode(mode);
       activeInputMode = getInputMode(mode);
       localStorage.setItem(STORAGE_KEYS.activeGameMode, activeTimingMode);
@@ -938,60 +1118,64 @@ function renderOverview() {
     overviewSortScoreBtn.setAttribute('aria-selected', overviewSortMode === 'score' ? 'true' : 'false');
   }
 
-  const boardsMap = overviewIncludeNonFirst ? getLeaderboardsMapForMode(mode) : null;
-  const candidateItems = [];
-  configs.forEach((cfg) => {
-    if (modeIsTyped && !isTypedEligibleConfig(cfg)) return;
-    const baseVisible = isOverviewConfigVisible(cfg);
-    if (!baseVisible && !(boardsMap && boardsMap[cfg.id])) {
-      return;
-    }
-    const perf = getUserConfigPerformance(userId, cfg.id, mode);
-    if (baseVisible || (overviewIncludeNonFirst && isNonEmptyAndNotSoleFirst(perf))) {
-      candidateItems.push({
-        cfg,
-        cat: getConfigCategory(cfg),
-        perf
-      });
-    }
-  });
+  const eligibleConfigs = getEligibleConfigsForUserMode(userId, mode);
+  const allItems = eligibleConfigs.map((cfg) => ({
+    cfg,
+    cat: getConfigCategory(cfg),
+    perf: getUserConfigPerformance(userId, cfg.id, mode)
+  }));
+  const {
+    allItems: unfilteredAllItems,
+    fullItems: unfilteredFullItems,
+    miniItems: unfilteredMiniItems
+  } = splitOverviewItemsByScope(allItems);
   const {
     allItems: allOverviewItems,
     fullItems: fullOverviewItems,
     miniItems: miniOverviewItems
-  } = filterOverviewScopedItems(candidateItems);
-  const fullPlayedCount = fullOverviewItems.filter(it => it.perf.hasPlayed).length;
-  const miniPlayedCount = miniOverviewItems.filter(it => it.perf.hasPlayed).length;
+  } = filterOverviewScopedItems(allItems);
+  const fullPlayedCount = unfilteredFullItems.filter(it => it.perf.hasPlayed).length;
+  const miniPlayedCount = unfilteredMiniItems.filter(it => it.perf.hasPlayed).length;
   const allPlayedCount = fullPlayedCount + miniPlayedCount;
 
   if (typeof overviewScopeAllBtn !== 'undefined' && overviewScopeAllBtn) {
     overviewScopeAllBtn.classList.toggle('active', overviewScope === 'all');
     overviewScopeAllBtn.setAttribute('aria-selected', overviewScope === 'all' ? 'true' : 'false');
-    overviewScopeAllBtn.textContent = `All (${allPlayedCount}/${allOverviewItems.length})`;
+    overviewScopeAllBtn.textContent = `All (${allPlayedCount}/${unfilteredAllItems.length})`;
   }
   if (overviewScopeFullBtn) {
     overviewScopeFullBtn.classList.toggle('active', overviewScope === 'full');
     overviewScopeFullBtn.setAttribute('aria-selected', overviewScope === 'full' ? 'true' : 'false');
-    overviewScopeFullBtn.textContent = `Full (${fullPlayedCount}/${fullOverviewItems.length})`;
+    overviewScopeFullBtn.textContent = `Full (${fullPlayedCount}/${unfilteredFullItems.length})`;
   }
   if (overviewScopeMiniBtn) {
     overviewScopeMiniBtn.classList.toggle('active', overviewScope === 'mini');
     overviewScopeMiniBtn.setAttribute('aria-selected', overviewScope === 'mini' ? 'true' : 'false');
-    overviewScopeMiniBtn.textContent = `Mini (${miniPlayedCount}/${miniOverviewItems.length})`;
+    overviewScopeMiniBtn.textContent = `Mini (${miniPlayedCount}/${unfilteredMiniItems.length})`;
   }
 
+  const unfilteredScopedItems =
+    overviewScope === 'all'
+      ? unfilteredAllItems
+      : (overviewScope === 'mini' ? unfilteredMiniItems : unfilteredFullItems);
   const items =
     overviewScope === 'all'
       ? allOverviewItems
       : (overviewScope === 'mini' ? miniOverviewItems : fullOverviewItems);
 
-  const playedCount = items.filter(it => it.perf.hasPlayed).length;
-  const firstPlaceCount = items.filter(it => it.perf.rank === 1).length;
+  const playedCount = unfilteredScopedItems.filter(it => it.perf.hasPlayed).length;
+  const firstPlaceCount = unfilteredScopedItems.filter(it => it.perf.rank === 1).length;
+  const isListFiltered = items.length !== unfilteredScopedItems.length;
   if (overviewSummaryBadge) {
-    overviewSummaryBadge.textContent =
-      firstPlaceCount > 0
-        ? `${playedCount}/${items.length} played · ${firstPlaceCount} × 🏆#1`
-        : `${playedCount}/${items.length} played`;
+    if (firstPlaceCount > 0 && isListFiltered) {
+      overviewSummaryBadge.textContent = `${playedCount}/${unfilteredScopedItems.length} · ${firstPlaceCount} × 🏆#1 · ${items.length} shown`;
+    } else if (firstPlaceCount > 0) {
+      overviewSummaryBadge.textContent = `${playedCount}/${unfilteredScopedItems.length} played · ${firstPlaceCount} × 🏆#1`;
+    } else if (isListFiltered) {
+      overviewSummaryBadge.textContent = `${playedCount}/${unfilteredScopedItems.length} played · ${items.length} shown`;
+    } else {
+      overviewSummaryBadge.textContent = `${playedCount}/${unfilteredScopedItems.length} played`;
+    }
   }
 
   if (!isOverviewExpanded) {

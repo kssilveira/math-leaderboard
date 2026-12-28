@@ -2073,5 +2073,260 @@ await runAsyncCheck('Global Stats aggregation, HTML link, middleware & OG card',
   assert.ok(ogStatsTree.includes('Topics Breakdown'));
 });
 
+// Trophy consistency, unfiltered totals, current-player-relative filter, gameplay control lock & post-game shield
+runCheck('Trophy consistency, unfiltered totals, player-relative filter & game lock', () => {
+  // 1) Pruned custom Math board & typed-mode eligibility consistency across overview.js and stats.js
+  const prunedMathId = 'cfg_mul_3_9_3_9_9_81';
+  const baseConfigs = [
+    { id: 'cfg_add-sub_0_10_0_10_0_20', category: 'math', type: 'math' },
+    { id: 'cfg_geo_flag_country', category: 'geo', type: 'quiz', label: 'Flag → Country' },
+    { id: 'cfg_geo_flag_country_p1', category: 'geo', type: 'quiz', parentId: 'cfg_geo_flag_country', isMini: true, label: 'Flag → Country · Set 1' },
+  ];
+  const boards = {
+    '1min': {
+      'cfg_add-sub_0_10_0_10_0_20': {
+        me: { userId: 'me', username: 'Me', score: 30, updatedAt: 1 },
+        other: { userId: 'other', username: 'Other', score: 20, updatedAt: 2 },
+      },
+      [prunedMathId]: {
+        other: { userId: 'other', username: 'Other', score: 25, updatedAt: 1 },
+        me: { userId: 'me', username: 'Me', score: 15, updatedAt: 2 },
+      },
+      cfg_geo_flag_country: {
+        other: { userId: 'other', username: 'Other', score: 22, updatedAt: 1 },
+        me: { userId: 'me', username: 'Me', score: 18, updatedAt: 2 },
+      },
+      cfg_geo_flag_country_p1: {
+        other: { userId: 'other', username: 'Other', score: 12, updatedAt: 1 },
+      },
+    },
+    all: {
+      cfg_geo_flag_country: {
+        other: { userId: 'other', username: 'Other', durationMs: 40000, right: 60, wrong: 0, targetCount: 60, updatedAt: 1 },
+      },
+    },
+    '1min_type': {
+      // Stray math board in typed map must be ignored by both stats.js and overview.js
+      [prunedMathId]: {
+        other: { userId: 'other', username: 'Other', score: 99, updatedAt: 1 },
+      },
+      cfg_geo_flag_country: {
+        other: { userId: 'other', username: 'Other', score: 21, updatedAt: 1 },
+      },
+    },
+    all_type: {},
+  };
+
+  const ovCtx = {
+    VALID_LANG_FILTERS: ['en', 'pt', 'es', 'fr', 'de'],
+    activeGameMode: '1min',
+    userId: 'me',
+    overviewExcludedTags: new Set(['topic:geo']),
+    overviewIncludeNonFirst: false,
+    configs: baseConfigs,
+    leaderboardsMap: boards['1min'],
+    timeLeaderboardsMap: boards.all,
+    typedLeaderboardsMap: boards['1min_type'],
+    typedTimeLeaderboardsMap: boards.all_type,
+    getBestLocalSession: () => null,
+    getConfigCategory: (cfg) => (cfg && cfg.category) || 'math',
+    isMiniConfig: (cfg) => Boolean(cfg && (cfg.isMini || cfg.parentId)),
+    isTypedEligibleConfig: (cfg) => Boolean(cfg && cfg.category !== 'math'),
+    resolveConfigIdAlias: (id) => resolveConfigIdAlias(id),
+    saveOverviewIncludeNonFirst: () => {},
+    saveOverviewExcludedFilters: () => {},
+    window: {},
+    globalThis: {},
+  };
+  ovCtx.window = ovCtx;
+  ovCtx.globalThis = ovCtx;
+  vm.createContext(ovCtx);
+  vm.runInContext(readRoot('js/typed-input.js'), ovCtx, { filename: 'js/typed-input.js' });
+  ovCtx.isTypedEligibleConfig = (cfg) => Boolean(cfg && cfg.category !== 'math');
+  vm.runInContext(readRoot('js/leaderboard.js'), ovCtx, { filename: 'js/leaderboard.js' });
+  vm.runInContext(readRoot('js/overview.js'), ovCtx, { filename: 'js/overview.js' });
+
+  const statsCtx = {
+    window: {},
+    globalThis: {},
+    document: {},
+    navigator: {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    resolveConfigIdAlias: (id) => resolveConfigIdAlias(id),
+    isMiniConfig: (c) => Boolean(c && (c.isMini || c.parentId)),
+    getConfigCategory: (c) => (c && c.category) || 'math',
+    isTypedEligibleConfig: (c) => Boolean(c && c.category !== 'math'),
+    formatConfigLabel: (c) => (c && c.label) || (c && c.id) || '',
+    getCategoryIcon: (cat) => ({ math: '🔢', geo: '🌍', lang: '💬', study: '🎓', other: '🧩' }[cat] || '🔢'),
+  };
+  statsCtx.window = statsCtx;
+  statsCtx.globalThis = statsCtx;
+  vm.createContext(statsCtx);
+  vm.runInContext(readRoot('js/stats.js'), statsCtx, { filename: 'js/stats.js' });
+
+  const otherEligible1Min = ovCtx.getEligibleConfigsForUserMode('other', '1min');
+  assert.ok(
+    otherEligible1Min.some((c) => c.id === prunedMathId),
+    'Pruned custom Math board must be included in getEligibleConfigsForUserMode'
+  );
+  const prunedFallback = otherEligible1Min.find((c) => c.id === prunedMathId);
+  assert.equal(prunedFallback.type, 'math');
+  assert.deepEqual(Array.from(prunedFallback.ops), ['×']);
+
+  const otherEligibleTyped = ovCtx.getEligibleConfigsForUserMode('other', '1min_type');
+  assert.ok(
+    !otherEligibleTyped.some((c) => c.id === prunedMathId),
+    'Math board must be excluded from typed eligible configs in overview.js'
+  );
+
+  const globalStatsAll = statsCtx.computeGlobalStats({
+    mode: 'all_modes',
+    scope: 'all',
+    maps: boards,
+    configList: baseConfigs,
+  });
+  const statsOther = globalStatsAll.topPlayers.find((p) => p.userId === 'other');
+  assert.equal(statsOther.crowns, 5, 'Stats should count 5 crowns for other (math pruned + geo + geo_p1 in 1min, geo in all, geo in 1min_type), ignoring stray math in 1min_type');
+  assert.equal(
+    ovCtx.countUserFirstPlacesAcrossAllModes('other', 'all'),
+    statsOther.crowns,
+    'overview.js countUserFirstPlacesAcrossAllModes must match stats.js crowns'
+  );
+  assert.equal(
+    ovCtx.countUserFirstPlacesAcrossAllModes('other', 'full'),
+    4,
+    'Full scope should exclude geo_p1 mini crown'
+  );
+  assert.equal(
+    ovCtx.countUserFirstPlacesAcrossAllModes('other', 'mini'),
+    1,
+    'Mini scope should include only geo_p1 crown'
+  );
+
+  // 2) Unfiltered totals stay unchanged while filters narrow the list
+  const otherItems = otherEligible1Min.map((cfg) => ({
+    cfg,
+    cat: cfg.category,
+    perf: ovCtx.getUserConfigPerformance('other', cfg.id, '1min'),
+  }));
+  const unfiltered = ovCtx.splitOverviewItemsByScope(otherItems);
+  const filteredOff = ovCtx.filterOverviewScopedItems(otherItems);
+  assert.equal(unfiltered.allItems.length, 4);
+  assert.equal(unfiltered.fullItems.length, 3);
+  assert.equal(unfiltered.miniItems.length, 1);
+  assert.equal(filteredOff.allItems.length, 2, 'Excluded topic:geo should narrow filtered list only');
+  assert.equal(unfiltered.allItems.filter((it) => it.perf.rank === 1).length, 3);
+
+  // 3) Current-player-relative filter when viewing another player
+  ovCtx.overviewIncludeNonFirst = true;
+  const filteredRelativeToMe = ovCtx.filterOverviewScopedItems(otherItems, {
+    getFilterPerf: (it) => ovCtx.getUserConfigPerformance('me', it.cfg.id, '1min'),
+  });
+  const relIds = filteredRelativeToMe.allItems.map((it) => it.cfg.id);
+  assert.ok(
+    relIds.includes('cfg_geo_flag_country') && relIds.includes('cfg_geo_flag_country_p1'),
+    'Viewing other player with non-first filter ON must include boards where current player (me) is not sole #1, even when other IS sole #1'
+  );
+
+  // 4) Post-game tap/key shield (Option A) and two-tap End Game guard
+  const bodyClasses = new Set();
+  const quitClasses = new Set();
+  let fakeNow = 10000;
+  let clearedCount = 0;
+  let nextTimerId = 1;
+  const scheduled = new Map();
+  let finishCalls = [];
+  let blurCalls = 0;
+
+  const gameCtx = {
+    Date: { now: () => fakeNow },
+    Math,
+    console,
+    setTimeout: (fn, ms) => {
+      const id = nextTimerId++;
+      scheduled.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout: (id) => {
+      clearedCount += 1;
+      scheduled.delete(id);
+    },
+    document: {
+      activeElement: { blur: () => { blurCalls += 1; } },
+      body: {
+        classList: {
+          add: (c) => bodyClasses.add(c),
+          remove: (c) => bodyClasses.delete(c),
+          toggle: (c, force) => {
+            if (force === undefined) {
+              if (bodyClasses.has(c)) bodyClasses.delete(c);
+              else bodyClasses.add(c);
+            } else if (force) bodyClasses.add(c);
+            else bodyClasses.delete(c);
+          },
+        },
+      },
+    },
+    usernameInput: { disabled: false, blur: () => { blurCalls += 1; } },
+    themeToggleBtn: { disabled: false },
+    quitBtn: {
+      textContent: 'End Game',
+      classList: {
+        add: (c) => quitClasses.add(c),
+        remove: (c) => quitClasses.delete(c),
+      },
+    },
+    isPlaying: true,
+    isReplaying: false,
+    isRaceMode: false,
+    isPracticeMode: false,
+    activePlayMode: '1min',
+    isAllMode: (m) => m === 'all' || m === 'all_type',
+    stopReplay: () => {},
+  };
+  gameCtx.window = gameCtx;
+  gameCtx.globalThis = gameCtx;
+  vm.createContext(gameCtx);
+  vm.runInContext(readRoot('js/game.js'), gameCtx, { filename: 'js/game.js' });
+
+  // Option A post-game shield
+  assert.equal(gameCtx.isPostGameLocked(), false);
+  gameCtx.activatePostGameLock(850);
+  assert.equal(gameCtx.isPostGameLocked(), true);
+  assert.ok(bodyClasses.has('post-game-lock'));
+  assert.ok(blurCalls >= 1);
+  fakeNow = 10900;
+  assert.equal(gameCtx.isPostGameLocked(), false);
+  gameCtx.clearPostGameLock();
+  assert.ok(!bodyClasses.has('post-game-lock'));
+
+  // Gameplay control locks
+  gameCtx.setPlayingControlsLocked(true);
+  assert.ok(bodyClasses.has('is-playing-lock'));
+  assert.equal(gameCtx.usernameInput.disabled, true);
+  assert.equal(gameCtx.themeToggleBtn.disabled, true);
+  gameCtx.setPlayingControlsLocked(false);
+  assert.ok(!bodyClasses.has('is-playing-lock'));
+  assert.equal(gameCtx.usernameInput.disabled, false);
+  assert.equal(gameCtx.themeToggleBtn.disabled, false);
+
+  // Two-tap End Game confirm guard
+  gameCtx.finishGame = (saveScore, opts) => {
+    finishCalls.push({ saveScore, opts });
+  };
+  gameCtx.handleQuitButtonClick();
+  assert.equal(finishCalls.length, 0, 'First tap must arm confirmation, not end game');
+  assert.ok(quitClasses.has('is-confirming'));
+  assert.equal(gameCtx.quitBtn.textContent, 'Tap again to end game');
+
+  gameCtx.handleQuitButtonClick();
+  assert.equal(finishCalls.length, 1, 'Second tap must confirm and end game');
+  assert.equal(finishCalls[0].saveScore, true);
+  assert.equal(finishCalls[0].opts.lockPostGame, false);
+  assert.ok(!quitClasses.has('is-confirming'));
+  assert.equal(gameCtx.quitBtn.textContent, 'End Game');
+  assert.ok(clearedCount >= 1);
+});
+
 console.log('');
 console.log(`All ${passedCount} runtime smoke checks passed.`);
