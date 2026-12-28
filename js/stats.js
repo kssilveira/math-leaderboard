@@ -262,6 +262,7 @@ function computeGlobalStats(options = {}) {
 
     Object.entries(boardMap).forEach(([rawCfgId, boardObj]) => {
       const cfgId = typeof resolveConfigIdAlias === 'function' ? resolveConfigIdAlias(rawCfgId) : rawCfgId;
+      if (/(?:__type|__all|__all_type)$/.test(cfgId)) return;
       const cfgObj = configById.get(cfgId) || null;
       if (
         modeDef.isTyped &&
@@ -352,7 +353,8 @@ function computeGlobalStats(options = {}) {
               entries: 0,
               replays: 0,
               latestUpdatedAt: 0,
-              primaryMode: modeDef.key
+              primaryMode: modeDef.key,
+              modeStats: {}
             };
             playerAggMap.set(uId, pAgg);
           }
@@ -360,10 +362,16 @@ function computeGlobalStats(options = {}) {
           pAgg.boards += 1;
           if (entry.rank === 1) pAgg.crowns += 1;
           if (hasRep) pAgg.replays += 1;
+          if (!pAgg.modeStats[modeDef.key]) {
+            pAgg.modeStats[modeDef.key] = { crowns: 0, boards: 0, latestUpdatedAt: 0 };
+          }
+          const ms = pAgg.modeStats[modeDef.key];
+          ms.boards += 1;
+          if (entry.rank === 1) ms.crowns += 1;
+          if (ts > ms.latestUpdatedAt) ms.latestUpdatedAt = ts;
           if (ts >= pAgg.latestUpdatedAt) {
             pAgg.latestUpdatedAt = ts;
             pAgg.username = uName;
-            pAgg.primaryMode = modeDef.key;
           }
         }
 
@@ -508,6 +516,20 @@ function computeGlobalStats(options = {}) {
     .slice(0, 10);
 
   const topPlayers = Array.from(playerAggMap.values())
+    .map((p) => {
+      const modeEntries = Object.entries(p.modeStats || {});
+      let bestMode = p.primaryMode;
+      if (modeEntries.length > 0) {
+        modeEntries.sort((a, b) => {
+          if (b[1].crowns !== a[1].crowns) return b[1].crowns - a[1].crowns;
+          if (b[1].boards !== a[1].boards) return b[1].boards - a[1].boards;
+          return b[1].latestUpdatedAt - a[1].latestUpdatedAt;
+        });
+        bestMode = modeEntries[0][0];
+      }
+      const { modeStats: _unusedModeStats, ...rest } = p;
+      return { ...rest, primaryMode: bestMode };
+    })
     .sort((a, b) => {
       if (b.crowns !== a.crowns) return b.crowns - a.crowns;
       if (b.boards !== a.boards) return b.boards - a.boards;

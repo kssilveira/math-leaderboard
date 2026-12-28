@@ -334,7 +334,7 @@ function getEligibleConfigsForUserMode(targetUserId, mode) {
   Object.entries(boardsMap).forEach(([rawCfgId, boardObj]) => {
     if (!boardObj || !boardObj[targetUserId]) return;
     const cfgId = typeof resolveConfigIdAlias === 'function' ? resolveConfigIdAlias(rawCfgId) : rawCfgId;
-    if (!cfgId || seen.has(cfgId)) return;
+    if (!cfgId || /(?:__type|__all|__all_type)$/.test(cfgId) || seen.has(cfgId)) return;
     const knownCfg = typeof getConfigById === 'function'
       ? getConfigById(cfgId)
       : (configList.find((c) => c && c.id === cfgId) || null);
@@ -362,7 +362,7 @@ function countUserFirstPlacesAcrossAllModes(targetUserId, scope = 'all') {
     Object.entries(boardsMap).forEach(([rawCfgId, boardObj]) => {
       if (!boardObj || !boardObj[targetUserId]) return;
       const cfgId = typeof resolveConfigIdAlias === 'function' ? resolveConfigIdAlias(rawCfgId) : rawCfgId;
-      if (!cfgId || seen.has(cfgId)) return;
+      if (!cfgId || /(?:__type|__all|__all_type)$/.test(cfgId) || seen.has(cfgId)) return;
       seen.add(cfgId);
       const knownCfg = typeof getConfigById === 'function'
         ? getConfigById(cfgId)

@@ -2328,5 +2328,130 @@ runCheck('Trophy consistency, unfiltered totals, player-relative filter & game l
   assert.ok(clearedCount >= 1);
 });
 
+await runAsyncCheck('Corrupt suffixed board keys ignored & Stats primaryMode favors crowns/boards', async () => {
+  const { mergeLeaderboardsWithAliases, mergeTimeLeaderboardsWithAliases } = await import('../lib/og/common.js');
+  const rawScoreBoards = {
+    cfg_geo_flag_country: {
+      p1: { userId: 'p1', username: 'Alice', score: 20, updatedAt: 100 },
+      p2: { userId: 'p2', username: 'Bob', score: 10, updatedAt: 200 },
+    },
+    cfg_geo_flag_country__type: {
+      p2: { userId: 'p2', username: 'Bob', score: 1, updatedAt: 900 },
+    },
+  };
+  const mergedScore = mergeLeaderboardsWithAliases(rawScoreBoards);
+  assert.ok(mergedScore.cfg_geo_flag_country);
+  assert.equal(mergedScore.cfg_geo_flag_country__type, undefined);
+
+  const rawTimeBoards = {
+    cfg_geo_flag_country: {
+      p1: { userId: 'p1', username: 'Alice', durationMs: 40000, right: 60, wrong: 0, updatedAt: 100 },
+    },
+    cfg_geo_flag_country__all_type: {
+      p2: { userId: 'p2', username: 'Bob', durationMs: 30000, right: 60, wrong: 0, updatedAt: 900 },
+    },
+  };
+  const mergedTime = mergeTimeLeaderboardsWithAliases(rawTimeBoards);
+  assert.ok(mergedTime.cfg_geo_flag_country);
+  assert.equal(mergedTime.cfg_geo_flag_country__all_type, undefined);
+
+  const sampleConfigs = [
+    { id: 'cfg_geo_flag_country', category: 'geo', type: 'quiz', label: 'Flag → Country' },
+    { id: 'cfg_lang_en_pt', category: 'lang', type: 'quiz', label: 'EN → PT' },
+  ];
+  const boards = {
+    '1min': {
+      cfg_geo_flag_country: {
+        u1: { userId: 'u1', username: 'One', score: 30, updatedAt: 100 },
+        u2: { userId: 'u2', username: 'Two', score: 20, updatedAt: 100 },
+      },
+      cfg_lang_en_pt: {
+        u1: { userId: 'u1', username: 'One', score: 10, updatedAt: 100 },
+        u2: { userId: 'u2', username: 'Two', score: 25, updatedAt: 100 },
+      },
+      cfg_geo_flag_country__type: {
+        u2: { userId: 'u2', username: 'Two', score: 1, updatedAt: 999999 },
+      },
+    },
+    all: {
+      cfg_geo_flag_country: {
+        // u1 plays more recently in 'all', but has 0 crowns here vs 1 crown in '1min'
+        u1: { userId: 'u1', username: 'One', durationMs: 50000, right: 60, wrong: 0, targetCount: 60, updatedAt: 500000 },
+        u2: { userId: 'u2', username: 'Two', durationMs: 40000, right: 60, wrong: 0, targetCount: 60, updatedAt: 400000 },
+      },
+    },
+    '1min_type': {
+      // u1 has a newer run in 1min_type with 0 crowns; primaryMode should still be '1min'
+      cfg_geo_flag_country: {
+        u1: { userId: 'u1', username: 'One', score: 5, updatedAt: 999999 },
+        u2: { userId: 'u2', username: 'Two', score: 20, updatedAt: 900000 },
+      },
+    },
+    all_type: {},
+  };
+
+  const statsCtx = {
+    window: {},
+    globalThis: {},
+    document: {},
+    navigator: {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    resolveConfigIdAlias: (id) => resolveConfigIdAlias(id),
+    isMiniConfig: (c) => Boolean(c && (c.isMini || c.parentId)),
+    getConfigCategory: (c) => (c && c.category) || 'math',
+    isTypedEligibleConfig: (c) => Boolean(c && c.category !== 'math'),
+    formatConfigLabel: (c) => (c && c.label) || (c && c.id) || '',
+    getCategoryIcon: () => '🌍',
+  };
+  statsCtx.window = statsCtx;
+  statsCtx.globalThis = statsCtx;
+  vm.createContext(statsCtx);
+  vm.runInContext(readRoot('js/stats.js'), statsCtx, { filename: 'js/stats.js' });
+
+  const stats = statsCtx.computeGlobalStats({
+    mode: 'all_modes',
+    scope: 'all',
+    maps: boards,
+    configList: sampleConfigs,
+  });
+  const p1 = stats.topPlayers.find((p) => p.userId === 'u1');
+  const p2 = stats.topPlayers.find((p) => p.userId === 'u2');
+  assert.equal(p1.crowns, 1);
+  assert.equal(p1.primaryMode, '1min', 'primaryMode must prefer mode with most crowns over latest timestamp');
+  assert.equal(p2.crowns, 3, 'Corrupt cfg_geo_flag_country__type board must not add a phantom crown');
+
+  const ovCtx = {
+    VALID_LANG_FILTERS: ['en', 'pt', 'es', 'fr', 'de'],
+    activeGameMode: '1min',
+    userId: 'u1',
+    overviewExcludedTags: new Set(),
+    overviewIncludeNonFirst: false,
+    configs: sampleConfigs,
+    leaderboardsMap: boards['1min'],
+    timeLeaderboardsMap: boards.all,
+    typedLeaderboardsMap: boards['1min_type'],
+    typedTimeLeaderboardsMap: boards.all_type,
+    getBestLocalSession: () => null,
+    getConfigCategory: (cfg) => (cfg && cfg.category) || 'math',
+    isMiniConfig: (cfg) => Boolean(cfg && (cfg.isMini || cfg.parentId)),
+    resolveConfigIdAlias: (id) => resolveConfigIdAlias(id),
+    saveOverviewIncludeNonFirst: () => {},
+    saveOverviewExcludedFilters: () => {},
+    window: {},
+    globalThis: {},
+  };
+  ovCtx.window = ovCtx;
+  ovCtx.globalThis = ovCtx;
+  vm.createContext(ovCtx);
+  vm.runInContext(readRoot('js/typed-input.js'), ovCtx, { filename: 'js/typed-input.js' });
+  ovCtx.isTypedEligibleConfig = (cfg) => Boolean(cfg && cfg.category !== 'math');
+  vm.runInContext(readRoot('js/leaderboard.js'), ovCtx, { filename: 'js/leaderboard.js' });
+  vm.runInContext(readRoot('js/overview.js'), ovCtx, { filename: 'js/overview.js' });
+
+  const u2Eligible = ovCtx.getEligibleConfigsForUserMode('u2', '1min');
+  assert.ok(!u2Eligible.some((c) => c.id === 'cfg_geo_flag_country__type'));
+  assert.equal(ovCtx.countUserFirstPlacesAcrossAllModes('u2', 'all'), 3);
+});
+
 console.log('');
 console.log(`All ${passedCount} runtime smoke checks passed.`);

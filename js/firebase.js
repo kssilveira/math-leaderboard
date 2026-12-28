@@ -270,12 +270,15 @@ async function syncFromFirebase() {
       ? await typedTimeLeaderboardsRes.json()
       : null;
 
+    const INVALID_BOARD_SUFFIX_RE = /(?:__type|__all|__all_type)$/;
     const mergeScoreBoards = (cloudBoards, localBoards, localUserIds) => {
       const merged = {};
       if (cloudBoards && typeof cloudBoards === 'object') {
         Object.entries(cloudBoards).forEach(([rawCfgId, boardObj]) => {
           if (!boardObj || typeof boardObj !== 'object') return;
+          if (INVALID_BOARD_SUFFIX_RE.test(rawCfgId)) return;
           const cfgId = resolveConfigIdAlias(rawCfgId);
+          if (INVALID_BOARD_SUFFIX_RE.test(cfgId)) return;
           if (!merged[cfgId]) merged[cfgId] = {};
           const targetBoard = merged[cfgId];
           Object.entries(boardObj).forEach(([uId, entry]) => {
@@ -295,6 +298,7 @@ async function syncFromFirebase() {
       }
       Object.entries(localBoards || {}).forEach(([cfgId, boardObj]) => {
         if (!boardObj || typeof boardObj !== 'object') return;
+        if (INVALID_BOARD_SUFFIX_RE.test(cfgId)) return;
         Object.entries(boardObj).forEach(([uId, entry]) => {
           if (!localUserIds.has(uId) || !entry || typeof entry.score !== 'number') return;
           if (!merged[cfgId]) merged[cfgId] = {};
@@ -312,7 +316,9 @@ async function syncFromFirebase() {
       if (cloudBoards && typeof cloudBoards === 'object') {
         Object.entries(cloudBoards).forEach(([rawCfgId, boardObj]) => {
           if (!boardObj || typeof boardObj !== 'object') return;
+          if (INVALID_BOARD_SUFFIX_RE.test(rawCfgId)) return;
           const cfgId = resolveConfigIdAlias(rawCfgId);
+          if (INVALID_BOARD_SUFFIX_RE.test(cfgId)) return;
           if (!merged[cfgId]) merged[cfgId] = {};
           const targetBoard = merged[cfgId];
           Object.entries(boardObj).forEach(([uId, entry]) => {
@@ -335,6 +341,7 @@ async function syncFromFirebase() {
       }
       Object.entries(localBoards || {}).forEach(([cfgId, boardObj]) => {
         if (!boardObj || typeof boardObj !== 'object') return;
+        if (INVALID_BOARD_SUFFIX_RE.test(cfgId)) return;
         Object.entries(boardObj).forEach(([uId, entry]) => {
           if (!localUserIds.has(uId) || !entry || typeof entry.durationMs !== 'number' || entry.durationMs <= 0) return;
           if (!merged[cfgId]) merged[cfgId] = {};
