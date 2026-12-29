@@ -80,6 +80,10 @@ async function refreshSingleConfigLeaderboard(configId, force = false, mode = ac
   if (!configId) return;
   const mc = getFirebaseModeConfig(mode);
   if (!mc.isSupported()) return;
+  if (typeof isTypedMode === 'function' && isTypedMode(mc.mode) && typeof isTypedEligibleConfig === 'function') {
+    const targetCfg = typeof getConfigById === 'function' ? getConfigById(configId) : null;
+    if (targetCfg && !isTypedEligibleConfig(targetCfg)) return;
+  }
   const lastAt = Math.max(lastFullSyncAt, mc.syncMap.get(configId) || 0);
   if (!force && Date.now() - lastAt < CONFIG_REFRESH_TTL_MS) return;
 

@@ -1521,6 +1521,9 @@ async function startGame(practice = false, raceTargetSession = null) {
   }
 
   const activeCfg = getActiveConfig();
+  if (!raceTargetSession && typeof isConfigIncompatibleWithInput === 'function' && isConfigIncompatibleWithInput(activeCfg)) {
+    return;
+  }
   if (activeCfg && activeCfg.geoRegion === 'ch' && typeof preloadSwissCantonFlags === 'function') {
     preloadSwissCantonFlags();
   }

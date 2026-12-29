@@ -406,6 +406,52 @@ function renderLeaderboard(options = {}) {
   const { skipOverview = false } = options;
   const mode = normalizeGameMode(activeGameMode);
   const modeIsAll = isAllMode(mode);
+  const activeCfg = typeof getActiveConfig === 'function' ? getActiveConfig() : null;
+  const isIncompat =
+    typeof isTypedMode === 'function' &&
+    isTypedMode(mode) &&
+    activeCfg &&
+    typeof isTypedEligibleConfig === 'function' &&
+    !isTypedEligibleConfig(activeCfg);
+
+  if (isIncompat) {
+    myRankValue.textContent = '—';
+    myBestValue.textContent = '—';
+    if (myRankJump) {
+      myRankJump.classList.remove('clickable');
+      myRankJump.title = '';
+      myRankJump.onclick = null;
+    }
+    if (myBestActions) myBestActions.classList.add('hidden');
+    if (nextRankRow) nextRankRow.classList.add('hidden');
+    if (leaderboardPinnedMe) leaderboardPinnedMe.classList.add('hidden');
+    if (leaderboardPagination) leaderboardPagination.classList.add('hidden');
+    leaderboardList.innerHTML = '';
+    const li = document.createElement('li');
+    li.className = 'empty-row overview-empty-row';
+    const msg = document.createElement('span');
+    msg.textContent = 'No ⌨️ Type leaderboard for this game. Switch Input to 👆 Standard to view & play.';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mini-action-btn';
+    btn.textContent = '👆 Switch to Standard';
+    btn.addEventListener('click', () => {
+      if (typeof switchInputMode === 'function') switchInputMode('choice');
+    });
+    li.append(msg, btn);
+    leaderboardList.appendChild(li);
+    if (!skipOverview) {
+      renderOverview();
+    }
+    if (viewedUserId && userView && userView.classList.contains('active')) {
+      renderUserPage();
+    }
+    if (typeof renderStatsPage === 'function' && typeof statsView !== 'undefined' && statsView && statsView.classList.contains('active')) {
+      renderStatsPage();
+    }
+    return;
+  }
+
   const { rankedEntries, byUserId } = getRankedLeaderboard(activeConfigId, mode);
 
   const totalEntries = rankedEntries.length;

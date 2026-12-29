@@ -151,6 +151,18 @@ function updateReviewCollapseUI() {
 
 function renderReview() {
   const mode = typeof activeGameMode !== 'undefined' ? normalizeGameMode(activeGameMode) : '1min';
+  const activeCfg = typeof getActiveConfig === 'function' ? getActiveConfig() : null;
+  if (
+    typeof isTypedMode === 'function' &&
+    isTypedMode(mode) &&
+    activeCfg &&
+    typeof isTypedEligibleConfig === 'function' &&
+    !isTypedEligibleConfig(activeCfg)
+  ) {
+    if (practiceBtn) practiceBtn.classList.add('hidden');
+    reviewCard.classList.add('hidden');
+    return;
+  }
   const map = getGameHistoryMap();
   const key = typeof getHistoryBucketKey === 'function'
     ? getHistoryBucketKey(userId, activeConfigId, mode)

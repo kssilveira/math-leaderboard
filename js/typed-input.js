@@ -54,6 +54,34 @@ function getEffectiveGameModeForConfig(
   return combineGameMode(timingMode, resolvedInput);
 }
 
+function isConfigIncompatibleWithInput(
+  cfg,
+  inputMode = typeof activeInputMode !== 'undefined' ? activeInputMode : 'choice'
+) {
+  return Boolean(inputMode === 'type' && cfg && !isTypedEligibleConfig(cfg));
+}
+
+function getTypedIncompatibleReason(cfg) {
+  if (!cfg || (typeof isQuizConfig === 'function' && !isQuizConfig(cfg))) {
+    return "Math uses the numeric keypad and isn't available in ⌨️ Type mode. Switch Input to 👆 Standard to play.";
+  }
+  const base = (typeof getBaseConfig === 'function' ? getBaseConfig(cfg) : cfg) || cfg;
+  const firstAns = String((base.items && base.items[0] && base.items[0][1]) ?? '').trim();
+  if (typeof isAudioVal === 'function' && isAudioVal(firstAns)) {
+    return "This game uses audio answers and isn't available in ⌨️ Type mode. Switch Input to 👆 Standard to play.";
+  }
+  if (typeof isMapVal === 'function' && isMapVal(firstAns)) {
+    return "This game uses map answers and isn't available in ⌨️ Type mode. Switch Input to 👆 Standard to play.";
+  }
+  if (
+    (typeof isFlagTokenVal === 'function' && isFlagTokenVal(firstAns)) ||
+    /(?:^|_)flag(?:_p\d+)?$/.test(String(base.id || ''))
+  ) {
+    return "This game uses flag answers and isn't available in ⌨️ Type mode. Switch Input to 👆 Standard to play.";
+  }
+  return "This game uses visual answers and isn't available in ⌨️ Type mode. Switch Input to 👆 Standard to play.";
+}
+
 function foldTypedChars(str) {
   return String(str ?? '')
     .normalize('NFD')

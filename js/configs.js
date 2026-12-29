@@ -282,8 +282,18 @@ function getCategoryTotalLeaderboardSize(cat, metrics = getConfigPopularityMetri
   return metrics.catTotalByCat.get(cat) || 0;
 }
 
+function isCategoryTypedEligible(cat) {
+  if (typeof isTypedEligibleConfig !== 'function') return true;
+  return configs.some((c) => c && !isMiniConfig(c) && getConfigCategory(c) === cat && isTypedEligibleConfig(c));
+}
+
 function compareCategoriesByPopularity(catA, catB, metrics = getConfigPopularityMetrics()) {
   if (catA === catB) return 0;
+  if (metrics && typeof isTypedMode === 'function' && isTypedMode(metrics.mode)) {
+    const aCompat = isCategoryTypedEligible(catA) ? 0 : 1;
+    const bCompat = isCategoryTypedEligible(catB) ? 0 : 1;
+    if (aCompat !== bCompat) return aCompat - bCompat;
+  }
   const maxDiff = getCategoryMaxLeaderboardSize(catB, metrics) - getCategoryMaxLeaderboardSize(catA, metrics);
   if (maxDiff !== 0) return maxDiff;
   const totalDiff = getCategoryTotalLeaderboardSize(catB, metrics) - getCategoryTotalLeaderboardSize(catA, metrics);
@@ -302,6 +312,11 @@ function compareCategoriesByPopularity(catA, catB, metrics = getConfigPopularity
 
 function compareConfigsByPopularity(a, b) {
   const metrics = getConfigPopularityMetrics();
+  if (metrics && typeof isTypedMode === 'function' && isTypedMode(metrics.mode) && typeof isTypedEligibleConfig === 'function') {
+    const aCompat = isTypedEligibleConfig(a) ? 0 : 1;
+    const bCompat = isTypedEligibleConfig(b) ? 0 : 1;
+    if (aCompat !== bCompat) return aCompat - bCompat;
+  }
   const familyDiff = getConfigFamilyLeaderboardSize(b, metrics) - getConfigFamilyLeaderboardSize(a, metrics);
   if (familyDiff !== 0) return familyDiff;
   const aSize = metrics.sizeById.has(a.id) ? metrics.sizeById.get(a.id) : getLeaderboardSize(a.id, metrics.mode);
@@ -607,20 +622,34 @@ function updateAllSwitcherRowsOverflow(options = {}) {
   getSwitcherRows().forEach((row) => syncSwitcherRowOverflow(row, options));
 }
 
-function syncActiveGameMode(cfg = getActiveConfig()) {
-  if (typeof getEffectiveGameModeForConfig === 'function') {
-    activeGameMode = getEffectiveGameModeForConfig(cfg, activeTimingMode, activeInputMode);
-  } else {
-    activeGameMode = activeTimingMode === 'all' ? 'all' : '1min';
-  }
+function syncActiveGameMode() {
+  activeGameMode = typeof combineGameMode === 'function'
+    ? combineGameMode(activeTimingMode, activeInputMode)
+    : (activeTimingMode === 'all' ? 'all' : '1min');
   return activeGameMode;
 }
 
 function updatePlayButtonLabel() {
   if (!playBtn || isLoadingStudyPack) return;
+  const activeCfg = getActiveConfig();
+  const isIncompat = typeof isConfigIncompatibleWithInput === 'function' && isConfigIncompatibleWithInput(activeCfg);
+  if (isIncompat) {
+    playBtn.disabled = true;
+    playBtn.textContent = 'Unavailable in ⌨️ Type Mode';
+    if (typeof typedIncompatibleBanner !== 'undefined' && typedIncompatibleBanner) {
+      if (typeof typedIncompatibleText !== 'undefined' && typedIncompatibleText && typeof getTypedIncompatibleReason === 'function') {
+        typedIncompatibleText.textContent = getTypedIncompatibleReason(activeCfg);
+      }
+      typedIncompatibleBanner.classList.remove('hidden');
+    }
+    return;
+  }
+  playBtn.disabled = false;
+  if (typeof typedIncompatibleBanner !== 'undefined' && typedIncompatibleBanner) {
+    typedIncompatibleBanner.classList.add('hidden');
+  }
   const mode = normalizeGameMode(activeGameMode);
   if (isAllMode(mode)) {
-    const activeCfg = getActiveConfig();
     const targetCount = getAllModeTargetCount(activeCfg, ALL_MODE_MAX_QUESTIONS) || ALL_MODE_MAX_QUESTIONS;
     playBtn.textContent = isTypedMode(mode)
       ? `Play ${targetCount} Qs (Typed)`
@@ -686,9 +715,8 @@ function renderConfigsUI() {
     btn.setAttribute('aria-selected', isModeActive ? 'true' : 'false');
   });
 
-  const showInputRow = isTypedEligibleConfig(activeCfg);
   if (inputSwitcherRow) {
-    inputSwitcherRow.classList.toggle('hidden', !showInputRow);
+    inputSwitcherRow.classList.remove('hidden');
   }
   if (typeof inputBtns !== 'undefined') {
     inputBtns.forEach((btn) => {
@@ -714,7 +742,10 @@ function renderConfigsUI() {
 
   categoryBtns.forEach((btn) => {
     const isCatActive = btn.dataset.category === activeCategory;
+    const isCatIncompat = activeInputMode === 'type' && !isCategoryTypedEligible(btn.dataset.category);
     btn.classList.toggle('active', isCatActive);
+    btn.classList.toggle('is-input-incompatible', isCatIncompat);
+    btn.title = isCatIncompat ? 'Not available in ⌨️ Type mode — switch Input to 👆 Standard to play' : '';
     btn.setAttribute('aria-selected', isCatActive ? 'true' : 'false');
   });
 
@@ -863,11 +894,18 @@ function renderConfigsUI() {
     const btn = document.createElement('button');
     btn.type = 'button';
     const isBaseActive = cfg.id === activeBaseCfg.id;
-    btn.className = 'pill-btn' + (isBaseActive ? ' active' : '');
+    const isCfgIncompat = typeof isConfigIncompatibleWithInput === 'function' && isConfigIncompatibleWithInput(cfg);
+    btn.className = 'pill-btn' + (isBaseActive ? ' active' : '') + (isCfgIncompat ? ' is-input-incompatible' : '');
     const pillLabel = (activeCategory === 'study' || activeCategory === 'geo') && cfg.shortLabel ? cfg.shortLabel : formatConfigLabel(cfg);
     const labelText = document.createTextNode(pillLabel);
     btn.appendChild(labelText);
-    appendPillPerfMeta(btn, cfg.id);
+    if (isCfgIncompat) {
+      btn.title = typeof getTypedIncompatibleReason === 'function'
+        ? getTypedIncompatibleReason(cfg)
+        : 'Not available in ⌨️ Type mode — switch Input to 👆 Standard to play';
+    } else {
+      appendPillPerfMeta(btn, cfg.id);
+    }
 
     btn.setAttribute('role', 'tab');
     btn.setAttribute('aria-selected', isBaseActive ? 'true' : 'false');
@@ -883,6 +921,7 @@ function renderConfigsUI() {
     } else {
       partSwitcherRow.classList.remove('hidden');
       partListEl.innerHTML = '';
+      const isBaseIncompat = typeof isConfigIncompatibleWithInput === 'function' && isConfigIncompatibleWithInput(activeBaseCfg);
       const setOptions = [
         { id: activeBaseCfg.id, label: 'All' },
         ...parts.map(p => ({ id: p.id, label: p.partLabel || `Part ${p.partIndex}` }))
@@ -891,9 +930,11 @@ function renderConfigsUI() {
         const btn = document.createElement('button');
         btn.type = 'button';
         const isSetActive = opt.id === activeCfg.id;
-        btn.className = 'pill-btn' + (isSetActive ? ' active' : '');
+        btn.className = 'pill-btn' + (isSetActive ? ' active' : '') + (isBaseIncompat ? ' is-input-incompatible' : '');
         btn.appendChild(document.createTextNode(opt.label));
-        appendPillPerfMeta(btn, opt.id);
+        if (!isBaseIncompat) {
+          appendPillPerfMeta(btn, opt.id);
+        }
         btn.setAttribute('role', 'tab');
         btn.setAttribute('aria-selected', isSetActive ? 'true' : 'false');
         btn.addEventListener('click', () => switchConfig(opt.id));
@@ -905,6 +946,10 @@ function renderConfigsUI() {
   updateAllSwitcherRowsOverflow({ scrollActive: true });
 
   leaderboardConfigBadge.textContent = formatConfigLabel(activeCfg);
+  if (typeof shareConfigBtn !== 'undefined' && shareConfigBtn) {
+    const isActiveIncompat = typeof isConfigIncompatibleWithInput === 'function' && isConfigIncompatibleWithInput(activeCfg);
+    shareConfigBtn.classList.toggle('hidden', isActiveIncompat);
+  }
 
   if (!isQuizConfig(activeCfg)) {
     const allowsNegative = activeCfg.min1 < 0 || activeCfg.min2 < 0 || activeCfg.min3 < 0;

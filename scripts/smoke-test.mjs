@@ -1708,6 +1708,73 @@ await runAsyncCheck('Typed Answer mode: eligibility, prefix-of-any-word trie, ha
     assert.equal(rt.isTypedEligibleConfig(rt.getConfigById(id)), true, `Expected typed-eligible: ${id}`);
   }
 
+  // Incompatibility helpers & reasons for Option B (mark, don't hide)
+  const mathCfg = rt.getConfigById('cfg_add-sub_0_10_0_10_0_20');
+  const flagAnsCfg = rt.getConfigById('cfg_geo_country_flag');
+  const mapAnsCfg = rt.getConfigById('cfg_geo_country_map');
+  const emojiAnsCfg = rt.getConfigById('cfg_lang_en_emoji');
+  const audioAnsCfg = rt.getConfigById('cfg_lang_alpha_audio_en');
+  const typedOkCfg = rt.getConfigById('cfg_geo_flag_country');
+
+  assert.equal(rt.isConfigIncompatibleWithInput(mathCfg, 'type'), true);
+  assert.equal(rt.isConfigIncompatibleWithInput(mathCfg, 'choice'), false);
+  assert.equal(rt.isConfigIncompatibleWithInput(flagAnsCfg, 'type'), true);
+  assert.equal(rt.isConfigIncompatibleWithInput(mapAnsCfg, 'type'), true);
+  assert.equal(rt.isConfigIncompatibleWithInput(emojiAnsCfg, 'type'), true);
+  assert.equal(rt.isConfigIncompatibleWithInput(audioAnsCfg, 'type'), true);
+  assert.equal(rt.isConfigIncompatibleWithInput(typedOkCfg, 'type'), false);
+  assert.equal(rt.isConfigIncompatibleWithInput(flagAnsCfg, 'choice'), false);
+
+  const reasons = [mathCfg, audioAnsCfg, mapAnsCfg, flagAnsCfg, emojiAnsCfg].map((c) => rt.getTypedIncompatibleReason(c));
+  reasons.forEach((msg) => {
+    assert.ok(typeof msg === 'string' && msg.length > 0 && msg.includes('Standard'), `Invalid incompatible reason: ${msg}`);
+  });
+  assert.equal(new Set(reasons).size, reasons.length, 'Expected distinct incompatibility messages per answer type');
+
+  // Typed mode sorting puts compatible categories/configs first without hiding incompatible entries (and without recursion)
+  const compatSortCtx = {
+    window: {},
+    globalThis: {},
+    console,
+    ALL_OPS: ['+', '-', '×', '÷'],
+    STORAGE_KEYS: { localConfigs: 'local_cfg_test' },
+    CONFIG_MIN_BOUND: -999,
+    CONFIG_MAX_BOUND: 999,
+    MAX_LOCAL_CONFIGS: 12,
+    BUILTIN_QUIZ_CONFIGS: [
+      { id: 'cfg_add-sub_0_10_0_10_0_20', category: 'math', type: 'math', ops: ['+', '-'], min1: 0, max1: 10, min2: 0, max2: 10, min3: 0, max3: 20 },
+      { id: 'cfg_geo_country_flag', category: 'geo', type: 'quiz', label: 'Country → Flag', items: [['France', 'chflag:ZH'], ['Spain', 'chflag:BE']] },
+      { id: 'cfg_geo_flag_country', category: 'geo', type: 'quiz', label: 'Flag → Country', items: [['🇫🇷', 'France'], ['🇪🇸', 'Spain']] },
+    ],
+    configs: [],
+    configsByIdMap: new Map(),
+    localConfigsCache: null,
+    activeGameMode: '1min_type',
+    activeConfigId: 'cfg_add-sub_0_10_0_10_0_20',
+    leaderboardsMap: {
+      'cfg_add-sub_0_10_0_10_0_20': { u1: { score: 10 }, u2: { score: 11 }, u3: { score: 12 } },
+      cfg_geo_country_flag: { u1: { score: 8 }, u2: { score: 9 } },
+    },
+    timeLeaderboardsMap: {},
+    typedLeaderboardsMap: {},
+    typedTimeLeaderboardsMap: {},
+    isVisualVal: rt.isVisualVal,
+    localStorage: { getItem: () => null, setItem: () => {} },
+  };
+  compatSortCtx.window = compatSortCtx;
+  compatSortCtx.globalThis = compatSortCtx;
+  vm.createContext(compatSortCtx);
+  vm.runInContext(readRoot('js/typed-input.js'), compatSortCtx, { filename: 'js/typed-input.js' });
+  vm.runInContext(readRoot('js/configs.js'), compatSortCtx, { filename: 'js/configs.js' });
+  compatSortCtx.configs = [...compatSortCtx.BUILTIN_QUIZ_CONFIGS];
+  compatSortCtx.rebuildConfigsIndex();
+  compatSortCtx.sortConfigsByLeaderboardSize();
+  assert.equal(compatSortCtx.configs.length, 3, 'Incompatible configs must remain in configs list');
+  assert.equal(compatSortCtx.configs[0].id, 'cfg_geo_flag_country', 'Compatible config should sort ahead in 1min_type mode');
+  assert.ok(compatSortCtx.compareCategoriesByPopularity('geo', 'math') < 0, 'Compatible category should sort ahead of Math in 1min_type mode');
+  const geoBaseIds = compatSortCtx.getBaseConfigsForCategory('geo').map((c) => c.id);
+  assert.deepEqual(geoBaseIds, ['cfg_geo_flag_country', 'cfg_geo_country_flag']);
+
   // World Countries prefix-of-any-word trie
   const worldCfg = rt.getConfigById('cfg_geo_flag_country');
   const worldIdx = rt.getTypedPrefixIndex(worldCfg);

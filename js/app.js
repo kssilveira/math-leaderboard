@@ -314,6 +314,9 @@ const lastScoreLabel = document.getElementById('last-score-label');
 const lastScoreValue = document.getElementById('last-score-value');
 const lastScoreDetail = document.getElementById('last-score-detail');
 const replayLastBtn = document.getElementById('replay-last-btn');
+const typedIncompatibleBanner = document.getElementById('typed-incompatible-banner');
+const typedIncompatibleText = document.getElementById('typed-incompatible-text');
+const switchToStandardBtn = document.getElementById('switch-to-standard-btn');
 const myRankJump = document.getElementById('my-rank-jump');
 const myRankValue = document.getElementById('my-rank-value');
 const myBestValue = document.getElementById('my-best-value');
@@ -460,6 +463,10 @@ modeBtns.forEach((btn) => {
 inputBtns.forEach((btn) => {
   btn.addEventListener('click', () => switchInputMode(btn.dataset.input));
 });
+
+if (switchToStandardBtn) {
+  switchToStandardBtn.addEventListener('click', () => switchInputMode('choice'));
+}
 
 getSwitcherRows().forEach((row) => {
   const expandBtn = row.querySelector('.expand-pill-btn');

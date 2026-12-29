@@ -541,6 +541,38 @@ html, body {
   color: #fff;
 }
 
+.pill-btn.is-input-incompatible {
+  opacity: 0.56;
+  border-style: dashed;
+}
+
+.pill-btn.is-input-incompatible.active {
+  opacity: 0.88;
+  background: var(--surface-subtle);
+  border: 1.5px dashed var(--text-muted);
+  color: var(--text);
+}
+
+.typed-incompatible-banner {
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  box-shadow: var(--shadow);
+}
+
+.typed-incompatible-text {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
 .add-pill-btn {
   border: 1px dashed var(--border);
   background: transparent;

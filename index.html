@@ -124,11 +124,11 @@
         </div>
       </div>
 
-      <!-- Input Switcher (shown for typed-eligible quiz games) -->
-      <div id="input-switcher-row" class="switcher-row hidden" data-switcher-key="input" aria-label="Answer Input">
+      <!-- Input Switcher (always shown; marks typed-incompatible games when Type is active) -->
+      <div id="input-switcher-row" class="switcher-row" data-switcher-key="input" aria-label="Answer Input">
         <span class="switcher-label">Input</span>
         <div id="input-list" class="pill-list" role="tablist">
-          <button type="button" class="pill-btn active" data-input="choice" role="tab" aria-selected="true">👆 2-Choice</button>
+          <button type="button" class="pill-btn active" data-input="choice" role="tab" aria-selected="true" title="Numeric keypad for Math, 2-choice buttons for quizzes">👆 Standard</button>
           <button type="button" class="pill-btn" data-input="type" role="tab" aria-selected="false" title="Type the first few letters of any word">⌨️ Type</button>
         </div>
         <div class="switcher-actions hidden">
@@ -257,6 +257,11 @@
         <div id="last-result-actions" class="result-actions">
           <button id="replay-last-btn" class="mini-action-btn" type="button">▶ Replay</button>
         </div>
+      </div>
+
+      <div id="typed-incompatible-banner" class="typed-incompatible-banner hidden" role="status">
+        <span id="typed-incompatible-text" class="typed-incompatible-text"></span>
+        <button id="switch-to-standard-btn" class="mini-action-btn" type="button">👆 Switch to Standard</button>
       </div>
 
       <div class="play-actions">
@@ -429,7 +434,7 @@
 
         <div class="scope-tabs" role="tablist" aria-label="Filter answer input">
           <button type="button" id="user-input-choice-btn" class="pill-btn scope-pill active" role="tab" aria-selected="true">
-            👆 2-Choice
+            👆 Standard
           </button>
           <button type="button" id="user-input-type-btn" class="pill-btn scope-pill" role="tab" aria-selected="false">
             ⌨️ Typed
