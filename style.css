@@ -2923,6 +2923,10 @@ body.game-landscape #game-view.is-quiz-mode .quiz-prompt-group {
   gap: 2px;
 }
 
+body.game-landscape #game-view.is-quiz-mode .quiz-prompt-header {
+  flex-shrink: 0;
+}
+
 body.game-landscape #game-view.is-quiz-mode .quiz-prompt-label {
   font-size: 0.66rem;
   flex-shrink: 0;
@@ -2932,11 +2936,13 @@ body.game-landscape #game-view.is-quiz-mode .quiz-practice-note {
   margin-top: 2px;
   padding: 2px 8px;
   font-size: 0.7rem;
+  flex-shrink: 0;
 }
 
 body.game-landscape #game-view.is-quiz-mode .quiz-practice-hint {
   margin-top: 1px;
   font-size: 0.62rem;
+  flex-shrink: 0;
 }
 
 body.game-landscape #game-view.is-quiz-mode .quiz-prompt-text {
@@ -2979,6 +2985,25 @@ body.game-landscape .geo-flag-prompt {
   width: auto;
   max-width: 100%;
   max-height: 100%;
+}
+
+body.game-landscape .quiz-prompt-text.is-audio {
+  margin-top: 0;
+}
+
+body.game-landscape .audio-prompt-btn {
+  flex-direction: row;
+  gap: 8px;
+  padding: 6px 18px;
+  border-radius: 12px;
+}
+
+body.game-landscape .audio-prompt-icon {
+  font-size: clamp(1.5rem, 4vmax, 2rem);
+}
+
+body.game-landscape .audio-prompt-sub {
+  font-size: 0.82rem;
 }
 
 body.game-landscape #game-view.is-quiz-mode #quiz-choices {
@@ -3137,16 +3162,58 @@ body.game-landscape #game-view.is-typed-mode .quiz-prompt-group {
   gap: 2px;
 }
 
+body.game-landscape #game-view.is-typed-mode .quiz-prompt-header {
+  flex-shrink: 0;
+}
+
 body.game-landscape #game-view.is-typed-mode .quiz-prompt-label {
   font-size: 0.64rem;
+  flex-shrink: 0;
+}
+
+body.game-landscape #game-view.is-typed-mode .quiz-practice-note {
+  margin-top: 2px;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  flex-shrink: 0;
+}
+
+body.game-landscape #game-view.is-typed-mode .quiz-practice-hint {
+  margin-top: 1px;
+  font-size: 0.62rem;
+  flex-shrink: 0;
 }
 
 body.game-landscape #game-view.is-typed-mode .quiz-prompt-text {
   font-size: clamp(1.05rem, 2.8vmax, 1.45rem);
 }
 
+body.game-landscape #game-view.is-typed-mode .quiz-prompt-text.is-sentence {
+  font-size: clamp(0.92rem, 2.4vmax, 1.2rem);
+  line-height: 1.26;
+}
+
+body.game-landscape #game-view.is-typed-mode .quiz-prompt-text.is-very-long {
+  font-size: clamp(0.84rem, 2.1vmax, 1.05rem);
+  line-height: 1.22;
+}
+
+body.game-landscape #game-view.is-typed-mode .quiz-prompt-text.is-flag {
+  font-size: clamp(1.9rem, 5.6vmax, 2.9rem);
+  line-height: 1.05;
+}
+
+body.game-landscape #game-view.is-typed-mode .quiz-prompt-text.is-map,
+body.game-landscape #game-view.is-typed-mode .quiz-prompt-text.is-visual-flag {
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+  margin-top: 0;
+}
+
 body.game-landscape #game-view.is-typed-mode .typed-answer-bar {
   margin-top: 2px;
+  flex-shrink: 0;
 }
 
 body.game-landscape #game-view.is-typed-mode .typed-answer-text {

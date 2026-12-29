@@ -2520,5 +2520,27 @@ await runAsyncCheck('Corrupt suffixed board keys ignored & Stats primaryMode fav
   assert.equal(ovCtx.countUserFirstPlacesAcrossAllModes('u2', 'all'), 3);
 });
 
+runCheck('Landscape typed mode CSS contains visual prompt sizing rules', () => {
+  const css = readRoot('style.css');
+  const mapVisualRule = css.match(
+    /body\.game-landscape #game-view\.is-typed-mode \.quiz-prompt-text\.is-map,\s*body\.game-landscape #game-view\.is-typed-mode \.quiz-prompt-text\.is-visual-flag\s*\{([^}]*)\}/
+  );
+  assert.ok(mapVisualRule, 'Missing flex containment rule for map/visual-flag prompts in landscape typed mode');
+  assert.match(mapVisualRule[1], /flex:\s*1\s*;/);
+  assert.match(mapVisualRule[1], /min-height:\s*0\s*;/);
+  assert.match(
+    css,
+    /body\.game-landscape #game-view\.is-typed-mode \.quiz-prompt-text\.is-flag\s*\{[^}]*font-size:/
+  );
+  assert.match(
+    css,
+    /body\.game-landscape #game-view\.is-typed-mode \.quiz-prompt-header\s*\{[^}]*flex-shrink:\s*0\s*;/
+  );
+  assert.match(
+    css,
+    /body\.game-landscape #game-view\.is-typed-mode \.typed-answer-bar\s*\{[^}]*flex-shrink:\s*0\s*;/
+  );
+});
+
 console.log('');
 console.log(`All ${passedCount} runtime smoke checks passed.`);
