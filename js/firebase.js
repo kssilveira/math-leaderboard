@@ -682,6 +682,9 @@ async function backfillLocalBestToLeaderboard() {
   hasRunInitialBackfill = true;
 
   await claimLocalUsersInFirebase();
+  if (typeof waitForPersistentStorage === 'function') {
+    await waitForPersistentStorage();
+  }
   const historyMap = getGameHistoryMap();
   const uploadsByUser = new Map();
 

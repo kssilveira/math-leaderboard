@@ -1,4 +1,420 @@
-// --- Local Storage History, Compaction, Question Stats & Migrations ---
+// --- Local Storage / IndexedDB History, Compaction, Question Stats & Migrations ---
+
+const MATH_IDB_NAME = 'math-leaderboard';
+const MATH_IDB_VERSION = 1;
+const MATH_IDB_HISTORY_STORE = 'gameHistory';
+const MATH_IDB_STATS_STORE = 'questionStats';
+
+let mathIdbPromise = null;
+let mathIdbDb = null;
+let persistentStorageHydrated = typeof indexedDB === 'undefined' || !indexedDB;
+let persistentStorageUseFallback = typeof indexedDB === 'undefined' || !indexedDB;
+let persistentStorageReadyPromise = null;
+
+const dirtyQuestionStatsKeys = new Set();
+const deletedQuestionStatsKeys = new Set();
+const dirtyGameHistoryKeys = new Set();
+const deletedGameHistoryKeys = new Set();
+
+function openMathIdb() {
+  if (mathIdbDb) return Promise.resolve(mathIdbDb);
+  if (typeof indexedDB === 'undefined' || !indexedDB) {
+    return Promise.reject(new Error('IndexedDB unavailable'));
+  }
+  if (!mathIdbPromise) {
+    mathIdbPromise = new Promise((resolve, reject) => {
+      let req;
+      try {
+        req = indexedDB.open(MATH_IDB_NAME, MATH_IDB_VERSION);
+      } catch (err) {
+        mathIdbPromise = null;
+        reject(err);
+        return;
+      }
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(MATH_IDB_HISTORY_STORE)) {
+          db.createObjectStore(MATH_IDB_HISTORY_STORE);
+        }
+        if (!db.objectStoreNames.contains(MATH_IDB_STATS_STORE)) {
+          db.createObjectStore(MATH_IDB_STATS_STORE);
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        mathIdbDb = db;
+        db.onversionchange = () => {
+          db.close();
+          if (mathIdbDb === db) mathIdbDb = null;
+          mathIdbPromise = null;
+        };
+        db.onclose = () => {
+          if (mathIdbDb === db) mathIdbDb = null;
+          mathIdbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        mathIdbPromise = null;
+        reject(req.error || new Error('Failed to open IndexedDB'));
+      };
+      req.onblocked = () => {
+        mathIdbPromise = null;
+        reject(new Error('IndexedDB open blocked'));
+      };
+    });
+  }
+  return mathIdbPromise;
+}
+
+function readStoreEntriesInTx(tx, storeName) {
+  return new Promise((resolve, reject) => {
+    const store = tx.objectStore(storeName);
+    const keysReq = store.getAllKeys();
+    const valsReq = store.getAll();
+    let keys = null;
+    let vals = null;
+    const finishIfReady = () => {
+      if (keys === null || vals === null) return;
+      const map = {};
+      for (let i = 0; i < keys.length; i++) {
+        map[String(keys[i])] = vals[i];
+      }
+      resolve(map);
+    };
+    keysReq.onsuccess = () => {
+      keys = keysReq.result || [];
+      finishIfReady();
+    };
+    valsReq.onsuccess = () => {
+      vals = valsReq.result || [];
+      finishIfReady();
+    };
+    keysReq.onerror = () => reject(keysReq.error);
+    valsReq.onerror = () => reject(valsReq.error);
+  });
+}
+
+function readAllIdbMaps(db) {
+  return new Promise((resolve, reject) => {
+    let tx;
+    try {
+      tx = db.transaction([MATH_IDB_HISTORY_STORE, MATH_IDB_STATS_STORE], 'readonly');
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    let settled = false;
+    const fail = (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    };
+    Promise.all([
+      readStoreEntriesInTx(tx, MATH_IDB_HISTORY_STORE),
+      readStoreEntriesInTx(tx, MATH_IDB_STATS_STORE),
+    ])
+      .then(([historyMap, statsMap]) => {
+        if (!settled) {
+          settled = true;
+          resolve({ historyMap, statsMap });
+        }
+      })
+      .catch(fail);
+    tx.onerror = () => fail(tx.error);
+    tx.onabort = () => fail(tx.error || new Error('IndexedDB read aborted'));
+  });
+}
+
+function writeIdbBatch(db, { historyPut = [], historyDelete = [], statsPut = [], statsDelete = [] }) {
+  const stores = [];
+  if (historyPut.length > 0 || historyDelete.length > 0) stores.push(MATH_IDB_HISTORY_STORE);
+  if (statsPut.length > 0 || statsDelete.length > 0) stores.push(MATH_IDB_STATS_STORE);
+  if (stores.length === 0) return Promise.resolve();
+
+  return new Promise((resolve, reject) => {
+    let tx;
+    try {
+      tx = db.transaction(stores, 'readwrite');
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    if (historyPut.length > 0 || historyDelete.length > 0) {
+      const hStore = tx.objectStore(MATH_IDB_HISTORY_STORE);
+      for (let i = 0; i < historyPut.length; i++) {
+        hStore.put(historyPut[i][1], historyPut[i][0]);
+      }
+      for (let i = 0; i < historyDelete.length; i++) {
+        hStore.delete(historyDelete[i]);
+      }
+    }
+    if (statsPut.length > 0 || statsDelete.length > 0) {
+      const sStore = tx.objectStore(MATH_IDB_STATS_STORE);
+      for (let i = 0; i < statsPut.length; i++) {
+        sStore.put(statsPut[i][1], statsPut[i][0]);
+      }
+      for (let i = 0; i < statsDelete.length; i++) {
+        sStore.delete(statsDelete[i]);
+      }
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB write aborted'));
+  });
+}
+
+function mergeHistoryBucketLists(existingList, incomingList) {
+  const base = Array.isArray(existingList) ? existingList : [];
+  const extra = Array.isArray(incomingList) ? incomingList : [];
+  if (base.length === 0) return extra.slice(0, 20);
+  if (extra.length === 0) return base.slice(0, 20);
+
+  const merged = [];
+  const seen = new Set();
+  const addSession = (s) => {
+    if (!s || typeof s !== 'object') return;
+    const sig = `${s.timestamp || s.playedAt || 0}|${s.score}|${s.durationMs || 0}|${s.right}|${s.wrong}|${s.isPractice ? 1 : 0}`;
+    if (!seen.has(sig)) {
+      seen.add(sig);
+      merged.push(s);
+    }
+  };
+  base.forEach(addSession);
+  extra.forEach(addSession);
+  merged.sort((a, b) => (Number(b && (b.playedAt || b.timestamp)) || 0) - (Number(a && (a.playedAt || a.timestamp)) || 0));
+  return merged.slice(0, 20);
+}
+
+function mergeQuestionStatsBuckets(baseBucket, overlayBucket) {
+  const base = baseBucket && typeof baseBucket === 'object' ? baseBucket : {};
+  const overlay = overlayBucket && typeof overlayBucket === 'object' ? overlayBucket : {};
+  const merged = { ...base };
+  Object.keys(overlay).forEach((qKey) => {
+    const incoming = overlay[qKey];
+    if (!incoming || typeof incoming !== 'object') return;
+    const existing = merged[qKey];
+    if (!existing || typeof existing !== 'object') {
+      merged[qKey] = incoming;
+      return;
+    }
+    const existingLast = Number(existing.updatedAt || existing.lastPlayed || 0);
+    const incomingLast = Number(incoming.updatedAt || incoming.lastPlayed || 0);
+    if (incomingLast > existingLast) {
+      merged[qKey] = incoming;
+    } else if (incomingLast === existingLast) {
+      const existingCount = Number(existing.count || 0);
+      const incomingCount = Number(incoming.count || 0);
+      if (incomingCount >= existingCount) {
+        merged[qKey] = incoming;
+      }
+    }
+  });
+  return merged;
+}
+
+function parseLocalStorageObject(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function waitForPersistentStorage() {
+  return persistentStorageReadyPromise || Promise.resolve();
+}
+
+function initPersistentStorage(onHydrated) {
+  if (persistentStorageReadyPromise) return persistentStorageReadyPromise;
+
+  if (persistentStorageUseFallback) {
+    persistentStorageHydrated = true;
+    persistentStorageReadyPromise = Promise.resolve();
+    return persistentStorageReadyPromise;
+  }
+
+  // Synchronously read legacy localStorage payloads so first paint stays instant while migrating.
+  const legacyHistory = parseLocalStorageObject(STORAGE_KEYS.gameHistory);
+  const legacyStats = parseLocalStorageObject(STORAGE_KEYS.questionStats);
+  const hadLegacyHistory = Boolean(legacyHistory);
+  const hadLegacyStats = Boolean(legacyStats);
+
+  if (hadLegacyHistory) {
+    gameHistoryCache = legacyHistory;
+    bestLocalSessionCache.clear();
+  } else if (!gameHistoryCache) {
+    gameHistoryCache = {};
+  }
+
+  if (hadLegacyStats) {
+    questionStatsCache = legacyStats;
+  } else if (!questionStatsCache) {
+    questionStatsCache = {};
+  }
+
+  persistentStorageReadyPromise = (async () => {
+    let db;
+    try {
+      db = await openMathIdb();
+    } catch (err) {
+      console.warn('IndexedDB unavailable, falling back to localStorage:', err);
+      persistentStorageUseFallback = true;
+      persistentStorageHydrated = true;
+      migrateRenamedConfigsInLocalStorage();
+      migrateTimeAttackPenaltyInLocalStorage();
+      if (typeof onHydrated === 'function') onHydrated();
+      return;
+    }
+
+    let idbHistory = {};
+    let idbStats = {};
+    try {
+      const maps = await readAllIdbMaps(db);
+      idbHistory = maps.historyMap || {};
+      idbStats = maps.statsMap || {};
+    } catch (err) {
+      console.warn('IndexedDB read failed, falling back to localStorage:', err);
+      persistentStorageUseFallback = true;
+      persistentStorageHydrated = true;
+      migrateRenamedConfigsInLocalStorage();
+      migrateTimeAttackPenaltyInLocalStorage();
+      if (typeof onHydrated === 'function') onHydrated();
+      return;
+    }
+
+    // Merge IDB state + legacy localStorage + any in-memory writes made before hydration finished.
+    const nextHistory = { ...idbHistory };
+    const nextStats = { ...idbStats };
+
+    const preHydrationHistory = gameHistoryCache && typeof gameHistoryCache === 'object' ? gameHistoryCache : {};
+    const preHydrationStats = questionStatsCache && typeof questionStatsCache === 'object' ? questionStatsCache : {};
+
+    const pendingHistoryPuts = new Set();
+    const pendingHistoryDeletes = new Set(deletedGameHistoryKeys);
+    const pendingStatsPuts = new Set();
+    const pendingStatsDeletes = new Set(deletedQuestionStatsKeys);
+
+    if (hadLegacyHistory) {
+      Object.keys(legacyHistory).forEach((k) => {
+        if (pendingHistoryDeletes.has(k)) return;
+        nextHistory[k] = mergeHistoryBucketLists(nextHistory[k], legacyHistory[k]);
+        pendingHistoryPuts.add(k);
+      });
+    }
+    dirtyGameHistoryKeys.forEach((k) => {
+      if (pendingHistoryDeletes.has(k)) return;
+      if (Object.prototype.hasOwnProperty.call(preHydrationHistory, k)) {
+        nextHistory[k] = mergeHistoryBucketLists(nextHistory[k], preHydrationHistory[k]);
+        pendingHistoryPuts.add(k);
+      }
+    });
+    pendingHistoryDeletes.forEach((k) => {
+      delete nextHistory[k];
+      pendingHistoryPuts.delete(k);
+    });
+
+    if (hadLegacyStats) {
+      Object.keys(legacyStats).forEach((k) => {
+        if (pendingStatsDeletes.has(k)) return;
+        nextStats[k] = mergeQuestionStatsBuckets(nextStats[k], legacyStats[k]);
+        pendingStatsPuts.add(k);
+      });
+    }
+    dirtyQuestionStatsKeys.forEach((k) => {
+      if (pendingStatsDeletes.has(k)) return;
+      if (Object.prototype.hasOwnProperty.call(preHydrationStats, k)) {
+        nextStats[k] = mergeQuestionStatsBuckets(nextStats[k], preHydrationStats[k]);
+        pendingStatsPuts.add(k);
+      }
+    });
+    pendingStatsDeletes.forEach((k) => {
+      delete nextStats[k];
+      pendingStatsPuts.delete(k);
+    });
+
+    // Run idempotent data migrations in memory against the hydrated maps.
+    const renamedDiff = migrateRenamedConfigsInDataMaps(nextHistory, nextStats);
+    renamedDiff.historyChangedKeys.forEach((k) => {
+      pendingHistoryPuts.add(k);
+      pendingHistoryDeletes.delete(k);
+    });
+    renamedDiff.historyDeletedKeys.forEach((k) => {
+      pendingHistoryDeletes.add(k);
+      pendingHistoryPuts.delete(k);
+    });
+    renamedDiff.statsChangedKeys.forEach((k) => {
+      pendingStatsPuts.add(k);
+      pendingStatsDeletes.delete(k);
+    });
+    renamedDiff.statsDeletedKeys.forEach((k) => {
+      pendingStatsDeletes.add(k);
+      pendingStatsPuts.delete(k);
+    });
+
+    const penaltyChangedKeys = migrateTimeAttackPenaltyInHistoryMap(nextHistory);
+    penaltyChangedKeys.forEach((k) => {
+      pendingHistoryPuts.add(k);
+      pendingHistoryDeletes.delete(k);
+    });
+
+    gameHistoryCache = nextHistory;
+    questionStatsCache = nextStats;
+    bestLocalSessionCache.clear();
+    persistentStorageHydrated = true;
+
+    const historyPutEntries = Array.from(pendingHistoryPuts)
+      .filter((k) => Object.prototype.hasOwnProperty.call(nextHistory, k))
+      .map((k) => [k, nextHistory[k]]);
+    const historyDeleteKeys = Array.from(pendingHistoryDeletes);
+    const statsPutEntries = Array.from(pendingStatsPuts)
+      .filter((k) => Object.prototype.hasOwnProperty.call(nextStats, k))
+      .map((k) => [k, nextStats[k]]);
+    const statsDeleteKeys = Array.from(pendingStatsDeletes);
+
+    dirtyGameHistoryKeys.clear();
+    deletedGameHistoryKeys.clear();
+    dirtyQuestionStatsKeys.clear();
+    deletedQuestionStatsKeys.clear();
+    questionStatsDirty = false;
+
+    try {
+      await writeIdbBatch(db, {
+        historyPut: historyPutEntries,
+        historyDelete: historyDeleteKeys,
+        statsPut: statsPutEntries,
+        statsDelete: statsDeleteKeys,
+      });
+      // Only remove legacy localStorage keys after IndexedDB commit succeeds.
+      if (hadLegacyHistory || hadLegacyStats) {
+        try {
+          if (hadLegacyHistory) localStorage.removeItem(STORAGE_KEYS.gameHistory);
+          if (hadLegacyStats) localStorage.removeItem(STORAGE_KEYS.questionStats);
+        } catch (_) {}
+      }
+    } catch (err) {
+      console.warn('Could not persist hydrated data to IndexedDB:', err);
+      pendingHistoryPuts.forEach((k) => dirtyGameHistoryKeys.add(k));
+      pendingHistoryDeletes.forEach((k) => deletedGameHistoryKeys.add(k));
+      pendingStatsPuts.forEach((k) => dirtyQuestionStatsKeys.add(k));
+      pendingStatsDeletes.forEach((k) => deletedQuestionStatsKeys.add(k));
+      if (pendingStatsPuts.size > 0 || pendingStatsDeletes.size > 0) {
+        questionStatsDirty = true;
+      }
+    }
+
+    if (typeof onHydrated === 'function') {
+      onHydrated();
+    }
+  })();
+
+  return persistentStorageReadyPromise;
+}
 
 function getHistoryBucketKey(targetUserId, targetConfigId, mode = '1min') {
   const m = typeof normalizeGameMode === 'function' ? normalizeGameMode(mode) : (mode === 'all' ? 'all' : '1min');
@@ -131,16 +547,11 @@ function compactSessionForStorage(session) {
 
 function getGameHistoryMap() {
   if (gameHistoryCache) return gameHistoryCache;
-  const raw = localStorage.getItem(STORAGE_KEYS.gameHistory);
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        gameHistoryCache = parsed;
-        return gameHistoryCache;
-      }
-    } catch (_) {
-      // Fall through
+  if (persistentStorageUseFallback) {
+    const parsed = parseLocalStorageObject(STORAGE_KEYS.gameHistory);
+    if (parsed) {
+      gameHistoryCache = parsed;
+      return gameHistoryCache;
     }
   }
   gameHistoryCache = {};
@@ -149,16 +560,11 @@ function getGameHistoryMap() {
 
 function getQuestionStatsMap() {
   if (questionStatsCache) return questionStatsCache;
-  const raw = localStorage.getItem(STORAGE_KEYS.questionStats);
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        questionStatsCache = parsed;
-        return questionStatsCache;
-      }
-    } catch (_) {
-      // Fall through
+  if (persistentStorageUseFallback) {
+    const parsed = parseLocalStorageObject(STORAGE_KEYS.questionStats);
+    if (parsed) {
+      questionStatsCache = parsed;
+      return questionStatsCache;
     }
   }
   questionStatsCache = {};
@@ -180,7 +586,51 @@ function stripRedundantQuizStatFields(statsMap) {
 }
 
 function flushQuestionStatsToStorage(force = false) {
-  if (!questionStatsCache || (!force && !questionStatsDirty)) return;
+  if (!questionStatsCache) return;
+
+  if (!persistentStorageUseFallback) {
+    if (!force && !questionStatsDirty && dirtyQuestionStatsKeys.size === 0 && deletedQuestionStatsKeys.size === 0) {
+      return;
+    }
+    const putKeys = Array.from(dirtyQuestionStatsKeys);
+    const delKeys = Array.from(deletedQuestionStatsKeys);
+    if (putKeys.length === 0 && delKeys.length === 0) {
+      questionStatsDirty = false;
+      return;
+    }
+    dirtyQuestionStatsKeys.clear();
+    deletedQuestionStatsKeys.clear();
+    questionStatsDirty = false;
+
+    const statsPut = [];
+    putKeys.forEach((k) => {
+      if (Object.prototype.hasOwnProperty.call(questionStatsCache, k)) {
+        statsPut.push([k, questionStatsCache[k]]);
+      }
+    });
+
+    const restoreOnError = (err) => {
+      console.warn('Could not flush question stats to IndexedDB:', err);
+      putKeys.forEach((k) => dirtyQuestionStatsKeys.add(k));
+      delKeys.forEach((k) => deletedQuestionStatsKeys.add(k));
+      questionStatsDirty = true;
+    };
+
+    if (mathIdbDb) {
+      try {
+        writeIdbBatch(mathIdbDb, { statsPut, statsDelete: delKeys }).catch(restoreOnError);
+      } catch (err) {
+        restoreOnError(err);
+      }
+    } else {
+      openMathIdb()
+        .then((db) => writeIdbBatch(db, { statsPut, statsDelete: delKeys }))
+        .catch(restoreOnError);
+    }
+    return;
+  }
+
+  if (!force && !questionStatsDirty) return;
   try {
     localStorage.setItem(STORAGE_KEYS.questionStats, JSON.stringify(questionStatsCache));
     questionStatsDirty = false;
@@ -247,6 +697,42 @@ function trimHistoryMapBuckets(map, maxPerBucket) {
 
 function persistGameHistoryMap() {
   const map = getGameHistoryMap();
+
+  if (!persistentStorageUseFallback) {
+    const putKeys = Array.from(dirtyGameHistoryKeys);
+    const delKeys = Array.from(deletedGameHistoryKeys);
+    if (putKeys.length === 0 && delKeys.length === 0) return true;
+
+    dirtyGameHistoryKeys.clear();
+    deletedGameHistoryKeys.clear();
+
+    const historyPut = [];
+    putKeys.forEach((k) => {
+      if (Object.prototype.hasOwnProperty.call(map, k)) {
+        historyPut.push([k, map[k]]);
+      }
+    });
+
+    const restoreOnError = (err) => {
+      console.warn('Could not persist game history to IndexedDB:', err);
+      putKeys.forEach((k) => dirtyGameHistoryKeys.add(k));
+      delKeys.forEach((k) => deletedGameHistoryKeys.add(k));
+    };
+
+    if (mathIdbDb) {
+      try {
+        writeIdbBatch(mathIdbDb, { historyPut, historyDelete: delKeys }).catch(restoreOnError);
+      } catch (err) {
+        restoreOnError(err);
+      }
+    } else {
+      openMathIdb()
+        .then((db) => writeIdbBatch(db, { historyPut, historyDelete: delKeys }))
+        .catch(restoreOnError);
+    }
+    return true;
+  }
+
   try {
     localStorage.setItem(STORAGE_KEYS.gameHistory, JSON.stringify(map));
     return true;
@@ -278,6 +764,9 @@ function ensureQuestionStatsBucket(
   const isTyped = typeof isTypedMode === 'function' && isTypedMode(mode);
   const compKey = getQuestionStatsBucketKey(targetUserId, targetConfigId, mode);
   if (!statsMap[compKey] || typeof statsMap[compKey] !== 'object') {
+    if (!persistentStorageHydrated && !persistentStorageUseFallback) {
+      return { statsMap, compKey, bucket: {} };
+    }
     const targetCfg = getConfigById(targetConfigId);
     if (targetCfg && targetCfg.isLazyStudy && !targetCfg.studyDataLoaded) {
       return { statsMap, compKey, bucket: {} };
@@ -337,6 +826,8 @@ function ensureQuestionStatsBucket(
       }
     });
     statsMap[compKey] = bucket;
+    dirtyQuestionStatsKeys.add(compKey);
+    deletedQuestionStatsKeys.delete(compKey);
     questionStatsDirty = true;
     flushQuestionStatsToStorage();
   }
@@ -382,6 +873,8 @@ function updateQuestionLastPerformance(
   }
   bucket[qKey] = entry;
   statsMap[compKey] = bucket;
+  dirtyQuestionStatsKeys.add(compKey);
+  deletedQuestionStatsKeys.delete(compKey);
   questionStatsDirty = true;
 }
 
@@ -414,6 +907,8 @@ function saveGameReviewToStorage(gameSession) {
   historyList.unshift(compactSessionForStorage(gameSession));
   map[key] = historyList.slice(0, 20); // Keep last 20 games per user+config+mode
   bestLocalSessionCache.delete(key);
+  dirtyGameHistoryKeys.add(key);
+  deletedGameHistoryKeys.delete(key);
   persistGameHistoryMap();
 }
 
@@ -422,6 +917,8 @@ function deleteUserReviewFromStorage(targetUserId) {
   Object.keys(map).forEach((key) => {
     if (key.startsWith(`${targetUserId}__`)) {
       delete map[key];
+      dirtyGameHistoryKeys.delete(key);
+      deletedGameHistoryKeys.add(key);
     }
   });
   bestLocalSessionCache.clear();
@@ -431,6 +928,8 @@ function deleteUserReviewFromStorage(targetUserId) {
   Object.keys(statsMap).forEach((key) => {
     if (key.startsWith(`${targetUserId}__`)) {
       delete statsMap[key];
+      dirtyQuestionStatsKeys.delete(key);
+      deletedQuestionStatsKeys.add(key);
     }
   });
   questionStatsDirty = true;
@@ -450,6 +949,67 @@ function mergeQuestionStatEntry(existing, incoming) {
     }
   });
   return merged;
+}
+
+function migrateRenamedConfigsInDataMaps(historyMap, statsMap) {
+  const historyChangedKeys = [];
+  const historyDeletedKeys = [];
+  const statsChangedKeys = [];
+  const statsDeletedKeys = [];
+
+  if (typeof resolveConfigIdAlias !== 'function') {
+    return { historyChangedKeys, historyDeletedKeys, statsChangedKeys, statsDeletedKeys };
+  }
+
+  if (historyMap && typeof historyMap === 'object' && !Array.isArray(historyMap)) {
+    Object.keys(historyMap).forEach((compKey) => {
+      const parsed = parseHistoryBucketKey(compKey);
+      if (!parsed) return;
+      const { uId, cfgId, mode } = parsed;
+      const canonical = resolveConfigIdAlias(cfgId);
+      if (canonical === cfgId) return;
+
+      const oldList = Array.isArray(historyMap[compKey]) ? historyMap[compKey] : [];
+      const targetKey = getHistoryBucketKey(uId, canonical, mode);
+      const targetList = mergeHistoryBucketLists(
+        Array.isArray(historyMap[targetKey]) ? historyMap[targetKey] : [],
+        oldList.map((s) => (s && typeof s === 'object' ? { ...s, configId: canonical } : s))
+      );
+      historyMap[targetKey] = targetList;
+      delete historyMap[compKey];
+      historyChangedKeys.push(targetKey);
+      historyDeletedKeys.push(compKey);
+    });
+  }
+
+  if (statsMap && typeof statsMap === 'object' && !Array.isArray(statsMap)) {
+    Object.keys(statsMap).forEach((compKey) => {
+      const sep = compKey.indexOf('__');
+      if (sep <= 0) return;
+      const uId = compKey.slice(0, sep);
+      const rest = compKey.slice(sep + 2);
+      const isTypeSuffix = rest.endsWith('__type');
+      const cfgId = isTypeSuffix ? rest.slice(0, -6) : rest;
+      const canonical = resolveConfigIdAlias(cfgId);
+      if (canonical === cfgId) return;
+
+      const oldBucket = statsMap[compKey];
+      const targetKey = isTypeSuffix ? `${uId}__${canonical}__type` : `${uId}__${canonical}`;
+      const targetBucket =
+        statsMap[targetKey] && typeof statsMap[targetKey] === 'object' ? { ...statsMap[targetKey] } : {};
+      if (oldBucket && typeof oldBucket === 'object') {
+        Object.entries(oldBucket).forEach(([qKey, entry]) => {
+          targetBucket[qKey] = mergeQuestionStatEntry(targetBucket[qKey], entry);
+        });
+      }
+      statsMap[targetKey] = targetBucket;
+      delete statsMap[compKey];
+      statsChangedKeys.push(targetKey);
+      statsDeletedKeys.push(compKey);
+    });
+  }
+
+  return { historyChangedKeys, historyDeletedKeys, statsChangedKeys, statsDeletedKeys };
 }
 
 function migrateRenamedConfigsInLocalStorage() {
@@ -485,82 +1045,28 @@ function migrateRenamedConfigsInLocalStorage() {
     }
   } catch (_) {}
 
-  try {
-    const rawHistory = localStorage.getItem(STORAGE_KEYS.gameHistory);
-    if (rawHistory) {
-      const map = JSON.parse(rawHistory);
-      if (map && typeof map === 'object' && !Array.isArray(map)) {
-        let changed = false;
-        Object.keys(map).forEach((compKey) => {
-          const parsed = parseHistoryBucketKey(compKey);
-          if (!parsed) return;
-          const { uId, cfgId, mode } = parsed;
-          const canonical = resolveConfigIdAlias(cfgId);
-          if (canonical === cfgId) return;
+  if (!persistentStorageUseFallback) return;
 
-          const oldList = Array.isArray(map[compKey]) ? map[compKey] : [];
-          const targetKey = getHistoryBucketKey(uId, canonical, mode);
-          const targetList = Array.isArray(map[targetKey]) ? [...map[targetKey]] : [];
-          const seen = new Set(
-            targetList.map((s) => `${s?.timestamp || s?.playedAt || 0}|${s?.score}|${s?.durationMs || 0}|${s?.right}|${s?.wrong}|${s?.isPractice ? 1 : 0}`)
-          );
-          oldList.forEach((s) => {
-            if (!s || typeof s !== 'object') return;
-            const normSession = { ...s, configId: canonical };
-            const sig = `${normSession.timestamp || normSession.playedAt || 0}|${normSession.score}|${normSession.durationMs || 0}|${normSession.right}|${normSession.wrong}|${normSession.isPractice ? 1 : 0}`;
-            if (!seen.has(sig)) {
-              seen.add(sig);
-              targetList.push(normSession);
-            }
-          });
-          targetList.sort((a, b) => (Number(b?.timestamp || b?.playedAt) || 0) - (Number(a?.timestamp || a?.playedAt) || 0));
-          map[targetKey] = targetList;
-          delete map[compKey];
-          changed = true;
-        });
-        if (changed) {
-          gameHistoryCache = map;
-          bestLocalSessionCache.clear();
-          localStorage.setItem(STORAGE_KEYS.gameHistory, JSON.stringify(map));
-        }
+  try {
+    const map = parseLocalStorageObject(STORAGE_KEYS.gameHistory);
+    if (map) {
+      const diff = migrateRenamedConfigsInDataMaps(map, null);
+      if (diff.historyChangedKeys.length > 0 || diff.historyDeletedKeys.length > 0) {
+        gameHistoryCache = map;
+        bestLocalSessionCache.clear();
+        localStorage.setItem(STORAGE_KEYS.gameHistory, JSON.stringify(map));
       }
     }
   } catch (_) {}
 
   try {
-    const rawStats = localStorage.getItem(STORAGE_KEYS.questionStats);
-    if (rawStats) {
-      const statsMap = JSON.parse(rawStats);
-      if (statsMap && typeof statsMap === 'object' && !Array.isArray(statsMap)) {
-        let changed = false;
-        Object.keys(statsMap).forEach((compKey) => {
-          const sep = compKey.indexOf('__');
-          if (sep <= 0) return;
-          const uId = compKey.slice(0, sep);
-          const rest = compKey.slice(sep + 2);
-          const isTypeSuffix = rest.endsWith('__type');
-          const cfgId = isTypeSuffix ? rest.slice(0, -6) : rest;
-          const canonical = resolveConfigIdAlias(cfgId);
-          if (canonical === cfgId) return;
-
-          const oldBucket = statsMap[compKey];
-          const targetKey = isTypeSuffix ? `${uId}__${canonical}__type` : `${uId}__${canonical}`;
-          const targetBucket =
-            statsMap[targetKey] && typeof statsMap[targetKey] === 'object' ? { ...statsMap[targetKey] } : {};
-          if (oldBucket && typeof oldBucket === 'object') {
-            Object.entries(oldBucket).forEach(([qKey, entry]) => {
-              targetBucket[qKey] = mergeQuestionStatEntry(targetBucket[qKey], entry);
-            });
-          }
-          statsMap[targetKey] = targetBucket;
-          delete statsMap[compKey];
-          changed = true;
-        });
-        if (changed) {
-          questionStatsCache = statsMap;
-          questionStatsDirty = false;
-          localStorage.setItem(STORAGE_KEYS.questionStats, JSON.stringify(statsMap));
-        }
+    const statsMap = parseLocalStorageObject(STORAGE_KEYS.questionStats);
+    if (statsMap) {
+      const diff = migrateRenamedConfigsInDataMaps(null, statsMap);
+      if (diff.statsChangedKeys.length > 0 || diff.statsDeletedKeys.length > 0) {
+        questionStatsCache = statsMap;
+        questionStatsDirty = false;
+        localStorage.setItem(STORAGE_KEYS.questionStats, JSON.stringify(statsMap));
       }
     }
   } catch (_) {}
@@ -608,35 +1114,47 @@ function applyLegacyWrongPenaltyToAllSession(session, penaltyMs, maxDurationMs, 
   return changed;
 }
 
-function migrateTimeAttackPenaltyInLocalStorage() {
+function migrateTimeAttackPenaltyInHistoryMap(map) {
   const penaltyMs = typeof ALL_MODE_WRONG_PENALTY_MS === 'number' ? ALL_MODE_WRONG_PENALTY_MS : 3000;
   const maxDurationMs = typeof ALL_MODE_MAX_DURATION_MS === 'number' ? ALL_MODE_MAX_DURATION_MS : 1800000;
   const cutoffMs = 1795941000000; // 2026-11-29T08:30:00Z
+  const changedKeys = [];
 
-  try {
-    const rawHistory = localStorage.getItem(STORAGE_KEYS.gameHistory);
-    if (!rawHistory) return false;
-    const map = JSON.parse(rawHistory);
-    if (!map || typeof map !== 'object' || Array.isArray(map)) return false;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) {
+    return changedKeys;
+  }
 
-    let changed = false;
-    Object.keys(map).forEach((compKey) => {
-      if (!compKey.endsWith('__all') && !compKey.endsWith('__all_type')) return;
-      const list = map[compKey];
-      if (!Array.isArray(list)) return;
-      list.forEach((session) => {
-        if (applyLegacyWrongPenaltyToAllSession(session, penaltyMs, maxDurationMs, cutoffMs)) {
-          changed = true;
-        }
-      });
+  Object.keys(map).forEach((compKey) => {
+    if (!compKey.endsWith('__all') && !compKey.endsWith('__all_type')) return;
+    const list = map[compKey];
+    if (!Array.isArray(list)) return;
+    let bucketChanged = false;
+    list.forEach((session) => {
+      if (applyLegacyWrongPenaltyToAllSession(session, penaltyMs, maxDurationMs, cutoffMs)) {
+        bucketChanged = true;
+      }
     });
+    if (bucketChanged) {
+      changedKeys.push(compKey);
+    }
+  });
 
-    if (changed) {
+  return changedKeys;
+}
+
+function migrateTimeAttackPenaltyInLocalStorage() {
+  if (!persistentStorageUseFallback) return false;
+  try {
+    const map = parseLocalStorageObject(STORAGE_KEYS.gameHistory);
+    if (!map) return false;
+    const changedKeys = migrateTimeAttackPenaltyInHistoryMap(map);
+    if (changedKeys.length > 0) {
       gameHistoryCache = map;
       bestLocalSessionCache.clear();
       localStorage.setItem(STORAGE_KEYS.gameHistory, JSON.stringify(map));
+      return true;
     }
-    return changed;
+    return false;
   } catch (_) {
     return false;
   }

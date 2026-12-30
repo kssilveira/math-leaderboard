@@ -2520,6 +2520,238 @@ await runAsyncCheck('Corrupt suffixed board keys ignored & Stats primaryMode fav
   assert.equal(ovCtx.countUserFirstPlacesAcrossAllModes('u2', 'all'), 3);
 });
 
+await runAsyncCheck('IndexedDB migration, per-bucket dirty flush, pre-hydration merge & user delete', async () => {
+  // Build a minimal in-memory mock indexedDB supporting open/createObjectStore/transaction/getAllKeys/getAll/put/delete
+  const createMockIndexedDb = (seedStores = {}) => {
+    const stores = new Map();
+    Object.entries(seedStores).forEach(([name, entries]) => {
+      stores.set(name, new Map(Object.entries(entries)));
+    });
+    const txLog = [];
+    const makeReq = (executor) => {
+      const req = { result: undefined, error: null, onsuccess: null, onerror: null };
+      queueMicrotask(() => {
+        try {
+          req.result = executor();
+          if (req.onsuccess) req.onsuccess({ target: req });
+        } catch (err) {
+          req.error = err;
+          if (req.onerror) req.onerror({ target: req });
+        }
+      });
+      return req;
+    };
+    const db = {
+      objectStoreNames: {
+        contains: (name) => stores.has(name),
+      },
+      createObjectStore: (name) => {
+        if (!stores.has(name)) stores.set(name, new Map());
+        return {};
+      },
+      transaction: (storeNames, mode) => {
+        const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+        const ops = [];
+        const tx = { oncomplete: null, onerror: null, onabort: null };
+        let pending = 0;
+        let doneScheduled = false;
+        const scheduleComplete = () => {
+          if (doneScheduled || pending > 0) return;
+          doneScheduled = true;
+          queueMicrotask(() => {
+            txLog.push({ mode, names, ops });
+            if (tx.oncomplete) tx.oncomplete({ target: tx });
+          });
+        };
+        tx.objectStore = (name) => {
+          const map = stores.get(name);
+          return {
+            getAllKeys: () => {
+              pending++;
+              return makeReq(() => {
+                pending--;
+                scheduleComplete();
+                return Array.from(map.keys());
+              });
+            },
+            getAll: () => {
+              pending++;
+              return makeReq(() => {
+                pending--;
+                scheduleComplete();
+                return Array.from(map.values()).map((v) => structuredClone(v));
+              });
+            },
+            put: (val, key) => {
+              ops.push({ op: 'put', store: name, key });
+              map.set(key, structuredClone(val));
+              scheduleComplete();
+              return {};
+            },
+            delete: (key) => {
+              ops.push({ op: 'delete', store: name, key });
+              map.delete(key);
+              scheduleComplete();
+              return {};
+            },
+          };
+        };
+        queueMicrotask(scheduleComplete);
+        return tx;
+      },
+      close: () => {},
+      onversionchange: null,
+      onclose: null,
+    };
+    return {
+      indexedDB: {
+        open: () => {
+          const req = { result: db, error: null, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+          queueMicrotask(() => {
+            if (req.onupgradeneeded) req.onupgradeneeded({ target: req });
+            if (req.onsuccess) req.onsuccess({ target: req });
+          });
+          return req;
+        },
+      },
+      stores,
+      txLog,
+    };
+  };
+
+  const makeStorageEnv = (lsInitial, mockIdb) => {
+    const lsMap = new Map(Object.entries(lsInitial));
+    const lsWrites = [];
+    const mockLocalStorage = {
+      getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+      setItem: (k, v) => {
+        lsWrites.push(k);
+        lsMap.set(k, String(v));
+      },
+      removeItem: (k) => lsMap.delete(k),
+    };
+    const ctx = {
+      STORAGE_KEYS: {
+        gameHistory: 'math_game_history_v1',
+        questionStats: 'math_question_stats_v1',
+        activeConfigId: 'math_active_config_id',
+        landscapeConfigs: 'math_landscape_configs_v1',
+      },
+      ALL_MODE_MAX_QUESTIONS: 60,
+      ALL_MODE_MAX_DURATION_MS: 1800000,
+      ALL_MODE_WRONG_PENALTY_MS: 3000,
+      gameHistoryCache: null,
+      questionStatsCache: null,
+      questionStatsDirty: false,
+      hasCompactedLegacyHistory: false,
+      landscapeConfigsCache: null,
+      activeConfigId: 'cfg_a',
+      activeGameMode: '1min',
+      bestLocalSessionCache: new Map(),
+      getConfigById: () => ({ id: 'cfg_a' }),
+      normalizeGameMode: (m) => m || '1min',
+      isTypedMode: (m) => m === '1min_type' || m === 'all_type',
+      isAllMode: (m) => m === 'all' || m === 'all_type',
+      normalizeQuestionRecord: (q) => q,
+      getQuestionKeyFromRecord: (q) => q.key,
+      encodeCompactQuestionsList: (qs) => qs.map((q) => [q.nums[0], q.nums[1], q.nums[2], q.missingIndex, q.durationMs]),
+      decodeCompactQuestionsList: (qs) => qs,
+      resolveConfigIdAlias: (id) => id,
+      localStorage: mockLocalStorage,
+      indexedDB: mockIdb.indexedDB,
+      console,
+      window: {},
+      globalThis: {},
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(readRoot('js/storage.js'), ctx, { filename: 'js/storage.js' });
+    return { ctx, lsMap, lsWrites };
+  };
+
+  // Phase 1: Migrate legacy localStorage into IndexedDB and remove legacy keys after commit
+  const mock1 = createMockIndexedDb();
+  const env1 = makeStorageEnv(
+    {
+      math_game_history_v1: JSON.stringify({
+        'u1__cfg_a': [{ userId: 'u1', configId: 'cfg_a', mode: '1min', score: 10, right: 10, wrong: 0, playedAt: 1000 }],
+        'u2__cfg_b': [{ userId: 'u2', configId: 'cfg_b', mode: '1min', score: 20, right: 20, wrong: 0, playedAt: 2000 }],
+      }),
+      math_question_stats_v1: JSON.stringify({
+        'u1__cfg_a': {
+          '1+1=2?2': { key: '1+1=2?2', nums: [1, 1, 2], op: '+', missingIndex: 2, expected: 2, answers: ['2'], right: 1, wrong: 0, count: 1, totalDurationMs: 500, durationMs: 500, updatedAt: 1000 },
+        },
+        'u2__cfg_b': {
+          '2+2=4?2': { key: '2+2=4?2', nums: [2, 2, 4], op: '+', missingIndex: 2, expected: 4, answers: ['4'], right: 1, wrong: 0, count: 1, totalDurationMs: 600, durationMs: 600, updatedAt: 2000 },
+        },
+      }),
+    },
+    mock1
+  );
+
+  let hydratedCalled = false;
+  await env1.ctx.initPersistentStorage(() => { hydratedCalled = true; });
+  assert.equal(hydratedCalled, true);
+  assert.equal(env1.lsMap.has('math_game_history_v1'), false, 'Legacy gameHistory key must be removed after IDB commit');
+  assert.equal(env1.lsMap.has('math_question_stats_v1'), false, 'Legacy questionStats key must be removed after IDB commit');
+  assert.equal(mock1.stores.get('gameHistory').size, 2);
+  assert.equal(mock1.stores.get('questionStats').size, 2);
+
+  // Update ONE question in ONE bucket and verify only that 1 bucket is written to IDB (and 0 localStorage writes)
+  const txCountBeforeUpdate = mock1.txLog.length;
+  env1.ctx.updateQuestionLastPerformance('u1', 'cfg_a', {
+    key: '1+1=2?2',
+    nums: [1, 1, 2],
+    op: '+',
+    missingIndex: 2,
+    expected: 2,
+    answers: ['2'],
+    right: 1,
+    wrong: 0,
+    durationMs: 300,
+  }, '1min');
+  env1.ctx.flushQuestionStatsToStorage();
+  await new Promise((r) => setTimeout(r, 10));
+  const updateTxs = mock1.txLog.slice(txCountBeforeUpdate);
+  assert.equal(updateTxs.length, 1);
+  assert.deepEqual(updateTxs[0].ops, [{ op: 'put', store: 'questionStats', key: 'u1__cfg_a' }]);
+  assert.equal(env1.lsWrites.length, 0, 'Must never write questionStats back to localStorage');
+
+  // Delete u1 and verify only u1 buckets are deleted
+  const txCountBeforeDel = mock1.txLog.length;
+  env1.ctx.deleteUserReviewFromStorage('u1');
+  await new Promise((r) => setTimeout(r, 10));
+  const delOps = mock1.txLog.slice(txCountBeforeDel).flatMap((t) => t.ops);
+  assert.deepEqual(delOps, [
+    { op: 'delete', store: 'gameHistory', key: 'u1__cfg_a' },
+    { op: 'delete', store: 'questionStats', key: 'u1__cfg_a' },
+  ]);
+  assert.equal(mock1.stores.get('gameHistory').has('u2__cfg_b'), true);
+  assert.equal(mock1.stores.get('questionStats').has('u2__cfg_b'), true);
+
+  // Phase 2: Reload hydration merges pre-hydration edits on top of existing IDB data
+  const mock2 = createMockIndexedDb({
+    gameHistory: Object.fromEntries(mock1.stores.get('gameHistory').entries()),
+    questionStats: Object.fromEntries(mock1.stores.get('questionStats').entries()),
+  });
+  const env2 = makeStorageEnv({}, mock2);
+  env2.ctx.saveGameReviewToStorage({
+    userId: 'u3',
+    configId: 'cfg_c',
+    mode: '1min',
+    score: 5,
+    right: 5,
+    wrong: 0,
+    playedAt: 3000,
+  });
+  await env2.ctx.initPersistentStorage();
+  assert.equal(Object.keys(env2.ctx.getGameHistoryMap()).sort().join(','), 'u2__cfg_b,u3__cfg_c');
+  assert.equal(mock2.stores.get('gameHistory').has('u3__cfg_c'), true);
+  assert.equal(mock2.stores.get('gameHistory').has('u2__cfg_b'), true);
+  assert.equal(env2.lsWrites.length, 0);
+});
+
 runCheck('Landscape typed mode CSS contains visual prompt sizing rules', () => {
   const css = readRoot('style.css');
   const mapVisualRule = css.match(

@@ -1132,14 +1132,24 @@ updateSoundToggleUI();
 initUsers();
 migrateRenamedConfigsInLocalStorage();
 migrateTimeAttackPenaltyInLocalStorage();
+initPersistentStorage(() => {
+  if (!isPlaying && !isReplaying) {
+    renderLeaderboard();
+    renderReview();
+  }
+});
 initConfigs();
 initInstallPrompt();
 syncFromFirebase();
 
-window.addEventListener('pagehide', () => flushQuestionStatsToStorage());
+window.addEventListener('pagehide', () => {
+  flushQuestionStatsToStorage();
+  persistGameHistoryMap();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     flushQuestionStatsToStorage();
+    persistGameHistoryMap();
   } else if (typeof syncOneMinTimer === 'function') {
     syncOneMinTimer();
   }
